@@ -1,8 +1,22 @@
-# Cyanotype Studio 1.6.1 · English (AI-translated)
+# Cyanotype Studio 2.0.0 · English (AI-translated)
 
 [中文](README.md) · Windows x64 · [CC BY-SA 3.0](LICENSE)
 
 Create digital negatives using a cyanotype you exposed yourself. Unzip the English Windows package and run CyanotypeStudio-EN.exe. This portable build is unsigned. Processing stays local. The original Chinese chart labels and geometry are retained for recognition.
+
+## Film stacking · 2.0 (AI-translated)
+
+Choose Standard or Film stacking at startup. Each workspace retains its own files when switching. Stacking uses K only. Standard mode also supports CMYK.
+
+Print the first two pages of the [A4 registration chart](targets/Stack-K101-A4.pdf) at actual size on separate films. Print page three for a three-film stack. Keep the margins. Each sheet carries an identical A5 K wedge. Expose separate sheets of coated paper under film 1, films 1+2 and optionally films 1+2+3. Keep illumination, exposure and processing consistent. Allow the prints to stabilize.
+
+Use fixed scan settings or lock phone exposure and white balance. Crop to the central A5 marks with K0 visible. Import print photos, scanned PDF first pages or saved K-only JSON profiles in order. Standard mode can prepare profiles with white-field correction, manual alignment or sample edits. Click each name to review samples. Fitted K100 luminance should rise with each added film. Check exposure and order if it does not. Remove a third film with no gain.
+
+Select positive originals. The base retains the single-film curve and lamp settings. Masks add no image ink at or below Start K (default 70%). Raise it to narrow the mask. Strength starts at 100%. Light sharpening is optional. Preview shows the first page. White indicates zero ink. Film carriers still block some light.
+
+K0 estimates the clear-carrier shift. The measured equal-ink curves and K100 gain guide the local masks. The first mask is used before the second. Unequal ink coverage is interpolated and needs a test print. Ink saturation, scattering and paper limit actual whiteness.
+
+The output PDF groups each page as BASE, MASK 1 and optionally MASK 2. A4 fit reserves 15 mm margins without enlarging. Actual size adds at least 15 mm on every side and may need larger media. Print single-sided at 100% with inversion and auto enhancements disabled. Check the 20 mm scale on each film. Place BASE closest to paper. Match triangles and diagonal crosses, then check concentric rings at the other corners. Offset bars identify each layer. Tape one edge and shield the marks during exposure.
 
 ## Separate A5 CMYK chart
 

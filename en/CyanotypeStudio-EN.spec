@@ -3,7 +3,7 @@
 
 a = Analysis(
     ['studio.py'],
-    pathex=[],
+    pathex=['..'],
     binaries=[],
     datas=[('../blue.ico', '.'), ('../reference.png', '.')],
     hiddenimports=[],

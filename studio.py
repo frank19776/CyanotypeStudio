@@ -68,9 +68,11 @@ GUIDE="""先选 101 档单黑校准，再点「追加 A5 四色」，导入沿�
 
 输出
 PDF 为逐页栅格化的纯 K 或 CMYK 印版，TIFF 每页一张。图像保留原像素，按文件分辨率确定尺寸，缺失时采用所选 dpi。PDF 保留页面尺寸。源文件不修改，文件重名自动编号。全部处理在本机完成。"""
+from stack_ui import Launcher
+
 class App:
-    def __init__(self,r):
-        self.r=r;r.title('蓝晒制版 1.6.1   /   Cyanotype Studio');r.configure(bg=PALE)
+    def __init__(self,r,back=None):
+        self.r=r;r.title('蓝晒制版 2.0.0   /   Cyanotype Studio');r.configure(bg=PALE)
         r.iconbitmap(str(BASE/'blue.ico'))
         width,height=r.winfo_screenwidth()-42,r.winfo_screenheight()-85
         native=r.winfo_fpixels('1i')/96
@@ -91,6 +93,7 @@ class App:
         self.title=tk.StringVar(value='定位预览');self.metric=tk.StringVar(value='相对密度 D   /   透明稿 K 值')
         self.help=tk.StringVar(value='请保留完整的 101 个色块和底部的 0% 对照格。')
         head=tk.Frame(r,bg=NAVY,height=px(62));head.pack(fill='x');head.pack_propagate(False)
+        if back:self.btn(head,'‹ 切换模式',back,'dark').pack(side='left',padx=(12,0))
         self.label(head,'蓝晒制版',17,'white',True).pack(side='left',padx=(22,15))
         self.label(head,'CYANOTYPE   /   K',9,'#a1cbe8',True).pack(side='left')
         self.btn(head,'使用说明',self.guide,kind='dark').pack(side='right',padx=18,pady=12)
@@ -649,7 +652,7 @@ def enable_native_dpi():
 def start():
     r=tk.Tk()
     r.report_callback_exception=lambda ty,v,t:mb.showerror('操作未完成',str(v))
-    app=App(r);r.mainloop()
+    launcher=Launcher(r,App,False);r.mainloop()
 def verify():
     import tempfile
     r=tk.Tk();r.withdraw();app=App(r)
@@ -703,6 +706,16 @@ def verify():
         trial(Path(tmp)/'trial.pdf',p.recipe)
         assert first(Path(tmp)/'trial.pdf',500).width==500
         assert len(export(out,tmp,p,150,False,'.tif',lambda _:None,PERCEPTUAL))==1
+        from stacking import StackOptions,stack_pdf
+        from stack_ui import StackWindow
+        sw=StackWindow(tk.Toplevel(r),False,lambda:None)
+        ps=[Profile(np.linspace(.04,high,101),p.rgb,p.noise) for high in (.58,.75,.89)]
+        sw.records=[Record(str(i),q) for i,q in enumerate(ps)]
+        sw.current=im;sw.size=(595,420)
+        sw.select(3);assert sw.img is not None
+        result=Path(tmp)/'stack.pdf'
+        assert stack_pdf([out],result,ps,StackOptions(dpi=150))==3
+        assert first(result,500).width==500
     r.destroy()
 if __name__=='__main__':
     enable_native_dpi()
@@ -710,5 +723,5 @@ if __name__=='__main__':
         try:verify()
         except Exception:
             Path('verification.txt').write_text(traceback.format_exc(),encoding='utf8');sys.exit(1)
-        Path('verification.txt').write_text('PASS: tones, sample editing, undo, independent records and saves, lamp settings, proof, perceptual and relative intent switching, GUI, detection, calibration, mix, PDF and TIFF',encoding='utf8')
+        Path('verification.txt').write_text('PASS: stack UI and PDF, tones, sample editing, undo, independent records and saves, lamp settings, proof, perceptual and relative intent switching, GUI, detection, calibration, mix, PDF and TIFF',encoding='utf8')
     else:start()

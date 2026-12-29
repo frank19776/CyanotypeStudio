@@ -492,11 +492,13 @@ class Writer:
         f.write(b'%PDF-1.5\n%\xe2\xe3\xcf\xd3\n')
     def obj(self,i,data):
         self.off[i]=self.f.tell();self.f.write(('%d 0 obj\n'%i).encode()+data+b'\nendobj\n')
-    def page(self,k,size):
+    def page(self,k,size,rect=None,overlay=b""):
         w,h=size;i=3+len(self.ids)*3
         self.ids.append(i)
-        self.obj(i,f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w:.5f} {h:.5f}] /Resources << /XObject << /K {i+2} 0 R >> >> /Contents {i+1} 0 R >>'.encode())
-        cmd=f'q {w:.5f} 0 0 {h:.5f} 0 0 cm /K Do Q'.encode()
+        font='/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>' if overlay else ''
+        x,y,iw,ih=rect if rect is not None else (0,0,w,h)
+        self.obj(i,f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w:.5f} {h:.5f}] /Resources << {font} /XObject << /K {i+2} 0 R >> >> /Contents {i+1} 0 R >>'.encode())
+        cmd=f'q {iw:.5f} 0 0 {ih:.5f} {x:.5f} {y:.5f} cm /K Do Q\n'.encode()+overlay
         self.obj(i+1,f'<< /Length {len(cmd)} >>\nstream\n'.encode()+cmd+b'\nendstream')
         comp=zlib.compressobj(4)
         data=bytearray()

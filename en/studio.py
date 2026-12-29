@@ -14,7 +14,7 @@ GUIDE="""Select a 101-step K profile, then Add A5 CMYK. Open a cropped print of 
 
 Brightness and contrast apply to every page before inversion. Use +/− for single steps or Reset to restore both. New originals start at zero. Calibration is unchanged.
 
- Cyanotype Studio 1.6.1 · English (AI-translated)
+ Cyanotype Studio 2.0.0 · English (AI-translated)
 
 English · Windows x64 · [CC BY-SA 3.0](LICENSE)
 
@@ -39,9 +39,13 @@ Use targets/CMYK-K-A4.pdf or crop a print of targets/CMYK-A5-5pct.pdf. The latte
 Choose positive originals. Relative colorimetric maps linear luminance with black point compensation. Perceptual distributes tones by L*. Print proof estimates uniform light. Lamp proof includes estimated residual unevenness. Negative shows film coverage. Mirror for contact orientation if needed. Preview covers the first page only. Export creates raster PDF or individual TIFF pages. Print at actual size with no further inversion.
 
 """
+if not getattr(sys, 'frozen', False):
+    sys.path.append(str(Path(__file__).resolve().parent.parent))
+from stack_ui import Launcher
+
 class App:
-    def __init__(self,r):
-        self.r=r;r.title('Cyanotype Studio 1.6.1 / English (AI-translated)');r.configure(bg=PALE)
+    def __init__(self,r,back=None):
+        self.r=r;r.title('Cyanotype Studio 2.0.0 / English (AI-translated)');r.configure(bg=PALE)
         r.iconbitmap(str(BASE/'blue.ico'))
         width,height=r.winfo_screenwidth()-42,r.winfo_screenheight()-85
         native=r.winfo_fpixels('1i')/96
@@ -62,6 +66,7 @@ class App:
         self.title=tk.StringVar(value='Alignment');self.metric=tk.StringVar(value='Relative density D / Film K')
         self.help=tk.StringVar(value='Keep all 101 patches including 0% at the bottom.')
         head=tk.Frame(r,bg=NAVY,height=px(62));head.pack(fill='x');head.pack_propagate(False)
+        if back:self.btn(head,'‹ Modes',back,'dark').pack(side='left',padx=(12,0))
         self.label(head,'Cyanotype Studio',17,'white',True).pack(side='left',padx=(22,15))
         self.label(head,'ENGLISH   /   AI-TRANSLATED',9,'#a1cbe8',True).pack(side='left')
         self.btn(head,'Guide',self.guide,kind='dark').pack(side='right',padx=18,pady=12)
@@ -620,7 +625,7 @@ def enable_native_dpi():
 def start():
     r=tk.Tk()
     r.report_callback_exception=lambda ty,v,t:mb.showerror('Operation incomplete',str(v))
-    app=App(r);r.mainloop()
+    launcher=Launcher(r,App,True);r.mainloop()
 def verify():
     import tempfile
     r=tk.Tk();r.withdraw();app=App(r)
@@ -674,6 +679,16 @@ def verify():
         trial(Path(tmp)/'trial.pdf',p.recipe)
         assert first(Path(tmp)/'trial.pdf',500).width==500
         assert len(export(out,tmp,p,150,False,'.tif',lambda _:None,PERCEPTUAL))==1
+        from stacking import StackOptions,stack_pdf
+        from stack_ui import StackWindow
+        sw=StackWindow(tk.Toplevel(r),True,lambda:None)
+        ps=[Profile(np.linspace(.04,high,101),p.rgb,p.noise) for high in (.58,.75,.89)]
+        sw.records=[Record(str(i),q) for i,q in enumerate(ps)]
+        sw.current=im;sw.size=(595,420)
+        sw.select(3);assert sw.img is not None
+        result=Path(tmp)/'stack.pdf'
+        assert stack_pdf([out],result,ps,StackOptions(dpi=150))==3
+        assert first(result,500).width==500
     r.destroy()
 if __name__=='__main__':
     enable_native_dpi()
@@ -681,5 +696,5 @@ if __name__=='__main__':
         try:verify()
         except Exception:
             Path('verification.txt').write_text(traceback.format_exc(),encoding='utf8');sys.exit(1)
-        Path('verification.txt').write_text('PASS: tones, sample editing, undo, independent records and saves, lamp settings, proof, perceptual and relative intent switching, GUI, detection, calibration, mix, PDF and TIFF',encoding='utf8')
+        Path('verification.txt').write_text('PASS: stack UI and PDF, tones, sample editing, undo, independent records and saves, lamp settings, proof, perceptual and relative intent switching, GUI, detection, calibration, mix, PDF and TIFF',encoding='utf8')
     else:start()
