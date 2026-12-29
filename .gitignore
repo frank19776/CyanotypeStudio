@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.json
+*.csv
+*.tif
+*.tiff
+*.jpg
+*.jpeg
+*.exe
+*.part
+build/
+dist/
+verification.txt
+.env
+.env.*
