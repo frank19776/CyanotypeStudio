@@ -1,5 +1,7 @@
 # Cyanotype Studio · 蓝晒制版
 
+[English (AI-translated)](README.en.md) · [下载中英文版](https://github.com/frank19776/CyanotypeStudio/releases/latest)
+
 用自己晒出的色阶校准数字负片。导入一张实晒色靶，检查采样点，再把照片或多页 PDF 转成可打印的单黑或 CMYK 透明片印版。软件在 Windows 本机处理文件，无需上传到服务器。
 
 **Windows 64 位** · **中文界面** · **版本 1.4.0** · [CC BY-SA 3.0](LICENSE)
@@ -52,3 +54,4 @@ py -3.12 -m venv .venv
 Cyanotype Studio contributors 以 [知识共享署名—相同方式共享 3.0 未本地化版（CC BY-SA 3.0）](https://creativecommons.org/licenses/by-sa/3.0/) 提供本项目的原创代码、说明、图标和色靶。完整条款见 [LICENSE](LICENSE)。再发布时请保留项目名、作者署名和许可链接，标明修改，并依照许可的相同方式共享条款发布改编作品。
 
 第三方组件保留各自的许可证，详见[第三方声明](docs/Third-party-notices.zip)。用户的照片、原稿和个人校准文件不包含在本项目中。
+
