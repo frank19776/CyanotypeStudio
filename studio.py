@@ -10,7 +10,9 @@ import sys,threading,queue,traceback
 NAVY='#102f4c'; BLUE='#1467af'; PALE='#ecf2f7'; MUTED='#48627a';GREEN='#007564'; FONT='Microsoft YaHei UI'
 TYPES=[('扫描件和文档','*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.pdf'),('全部文件','*.*')]
 INTENTS={'相对比色':RELATIVE,'可感知':PERCEPTUAL}
-GUIDE="""手动编辑采样点  /  1.4
+GUIDE="""预览下方可调亮度和对比度。加减按钮每次调整一档，归零可恢复默认值。调整在反相前应用到本批全部页面，不改动校准。重新选择原稿会归零。
+
+手动编辑采样点  /  1.4
 打开「数据修点」，也可在采样图上点一个圆点进入该档位。A4 拼版可在单黑 101 格与四色靶各通道间切换，A5 四色靶只列出每色 21 个真实测量点。混合靶显示整套配方的比例。
 点曲线或表格选点，按 Ctrl 或 Shift 可多选。点「排除所选」或按 Delete，程序保留原始读数，按剩余采样点重新拟合。中间空缺用邻点插值，排除端点后边界采用最近的有效值。建议保留可靠的黑白端点及足够多的中间点。红叉表示已排除，绿色表示手改亮度，橙色仅提示待复核。
 双击一行可输入补正前的线性亮度 Y（0–1）。「恢复原值」恢复选中的点，「重置此通道」只清空当前通道的编辑。「撤销」可逐步回退，关闭或取消不应用本次编辑。
@@ -66,7 +68,7 @@ GUIDE="""手动编辑采样点  /  1.4
 PDF 为逐页栅格化的纯 K 或 CMYK 印版，TIFF 每页一张。图像保留原像素，按文件分辨率确定尺寸，缺失时采用所选 dpi。PDF 保留页面尺寸。源文件不修改，文件重名自动编号。全部处理在本机完成。"""
 class App:
     def __init__(self,r):
-        self.r=r;r.title('蓝晒制版 1.4   /   Cyanotype Studio');r.configure(bg=PALE)
+        self.r=r;r.title('蓝晒制版 1.5.0   /   Cyanotype Studio');r.configure(bg=PALE)
         r.iconbitmap(str(BASE/'blue.ico'))
         r.geometry(f'{min(1180,r.winfo_screenwidth()-42)}x{min(794,r.winfo_screenheight()-85)}')
         r.minsize(920,625)
@@ -133,6 +135,25 @@ class App:
         for mode,text in [('light','灯下估样'),('proof','蓝晒估样'),('plate','负片'),('doc','原稿'),('scan','采样')]:
             self.btn(top,text,lambda m=mode:self.switch(m)).pack(side='right',padx=2)
         self.label(left,self.help,9,MUTED).pack(side='bottom',pady=10,anchor='w',padx=15)
+        self.tones=[tk.IntVar(value=0),tk.IntVar(value=0)]
+        self.tone_job=None
+        controls=tk.Frame(left,bg='white')
+        controls.pack(side='bottom',fill='x',padx=12,pady=(6,0))
+        controls.columnconfigure(2,weight=1)
+        self.tone_scales=[]
+        for i,label in enumerate(('亮度', '对比度')):
+            var=self.tones[i]
+            self.label(controls,label,10,NAVY,True).grid(row=i,column=0,sticky='w',padx=(0,8))
+            for col,step,symbol in [(1,-1,'−'),(3,1,'+')]:
+                self.btn(controls,symbol,lambda v=var,d=step:self.step_tone(v,d)).grid(row=i,column=col,pady=1)
+            slider=tk.Scale(controls,from_=-100,to=100,variable=var,orient='horizontal',
+                showvalue=False,bg='white',highlightthickness=0,bd=0,troughcolor=PALE,
+                activebackground=BLUE,sliderlength=16,command=self.queue_tones)
+            slider.grid(row=i,column=2,sticky='ew',padx=6)
+            self.tone_scales.append(slider)
+            self.label(controls,var,10,BLUE,True).grid(row=i,column=4)
+        controls.columnconfigure(4,minsize=44)
+        self.btn(controls,'归零',self.reset_tones).grid(row=0,column=5,rowspan=2)
         self.canvas=tk.Canvas(left,bg='#edf3f8',highlightthickness=0,cursor='crosshair')
         self.canvas.pack(fill='both',expand=True,padx=12)
         self.canvas.bind('<Configure>',lambda e:self.draw())
@@ -158,7 +179,7 @@ class App:
     def run(self,msg,fn,done):
         if self.busy:return
         self.pick.config(state='disabled')
-        for radio in self.intent_buttons:radio.config(state='disabled')
+        for radio in self.intent_buttons+self.tone_scales:radio.config(state='disabled')
         self.busy=True;self.status.set(msg);self.r.configure(cursor='watch')
         def worker():
             try:self.q.put((done,fn()))
@@ -172,7 +193,7 @@ class App:
                 if cb=='progress':self.status.set(a);continue
                 self.busy=False;self.r.configure(cursor='')
                 self.pick.config(state='readonly')
-                for radio in self.intent_buttons:radio.config(state='normal')
+                for radio in self.intent_buttons+self.tone_scales:radio.config(state='normal')
                 if cb is None:self.status.set('处理未完成，请检查文件。');mb.showerror('无法处理',a)
                 else:cb(a)
         except queue.Empty:pass
@@ -446,6 +467,22 @@ class App:
                 c.create_oval(x-2,y-2,x+2,y+2,fill='#008164',outline='');continue
             c.create_oval(x-1.5,y-1.5,x+1.5,y+1.5,fill='#d47b23' if p.bad[i] else '#71c1d8',outline='')
         c.create_line(*pts(fit),fill=BLUE,width=2)
+    def tone_values(self):
+        return tuple(v.get() for v in self.tones)
+    def step_tone(self,var,step):
+        var.set(max(-100,min(100,var.get()+step)))
+        self.queue_tones()
+    def reset_tones(self):
+        for v in self.tones:v.set(0)
+        self.queue_tones()
+    def queue_tones(self,*_):
+        if self.tone_job is not None:self.r.after_cancel(self.tone_job)
+        self.tone_job=self.r.after(75,self.apply_tones)
+    def apply_tones(self):
+        self.tone_job=None
+        if self.current is None or self.points is not None:return
+        if self.mode=='scan':self.mode='proof' if self.profile else 'doc'
+        self.refresh()
     def change_intent(self):
         name=self.intent_name.get()
         nxt=INTENTS[name]
@@ -468,6 +505,7 @@ class App:
         files=fd.askopenfilenames(title='选择正常正像原稿，可多选',filetypes=TYPES)
         if not files:return
         def done(im):
+            for v in self.tones:v.set(0)
             self.previews={self.intent:im};self.files=files;self.current=im;self.docname.set(f'{len(files)} 份   /   '+Path(files[0]).name[:24])
             self.status.set('预览为第一份的第一页，导出时会处理全部文件和页面。')
             self.switch('plate' if self.profile else 'doc')
@@ -491,11 +529,11 @@ class App:
                 self.help.set('请点选 '+['K100（第一行首格）','K91（第一行末格）','K10（第十行首格）','K1（第十行末格）','K0（页脚单独一格）'][n]+' 中心    ·    右键撤销，Esc 退出')
                 self.title.set(f'定位 {n+1} / 5')
         elif self.mode=='doc':
-            self.title.set('原稿');self.pic=self.current;self.help.set('正像原稿    /    第 1 页')
+            self.title.set('原稿');self.pic=adjust_tones(self.current,*self.tone_values());self.help.set('正像原稿    /    第 1 页')
         elif self.current and p:
             if self.mode in ('proof','light'):
                 light=self.mode=='light'
-                self.pic=softproof(self.current,p,self.mirror.get(),self.intent,light)
+                self.pic=softproof(adjust_tones(self.current,*self.tone_values()),p,self.mirror.get(),self.intent,light)
                 self.title.set('灯下估样' if light else '蓝晒估样')
                 note='均匀光线下的阶调目标'
                 if light:
@@ -503,7 +541,7 @@ class App:
                     if not (p.radial or (p.valid and p.correct)):note='无可靠灯光数据，当前显示均匀估样'
                 self.help.set(self.intent_name.get()+'   /   '+note)
             else:
-                k=plate(self.current,p,self.mirror.get(),self.intent)
+                k=plate(adjust_tones(self.current,*self.tone_values()),p,self.mirror.get(),self.intent)
                 self.pic=p.color(k).convert('RGB') if p.recipe else ImageOps.invert(k);self.title.set(p.mode_name+' 负片')
                 self.help.set(self.intent_name.get()+'   /   已反相    /    '+('已水平镜像' if self.mirror.get() else '未镜像')+'    /    打印时请勿再次反相。')
         self.draw()
@@ -540,11 +578,12 @@ class App:
         folder=fd.askdirectory(title='选择印版输出文件夹')
         if not folder:return
         intent=self.intent
+        tones=self.tone_values()
         args=(folder,self.profile,int(self.dpi.get()),self.mirror.get(),'.pdf' if self.fmt.get()=='PDF' else '.tif')
         def work():
             made=[];errors=[]
             for src in self.files:
-                try:made+=export(src,*args,lambda s:self.q.put(('progress','正在制版    /    '+s)),intent=intent)
+                try:made+=export(src,*args,lambda s:self.q.put(('progress','正在制版    /    '+s)),intent=intent,tones=tones)
                 except Exception as e:errors.append(Path(src).name+'   '+str(e))
             return made,errors
         def done(result):
@@ -576,6 +615,15 @@ def verify():
         app.scan=im;app.profile=p;app.xy=xy;app.current=im
         app.update_profile();app.switch('plate')
         orig=app.pic.tobytes()
+        app.tones[0].set(18);app.tones[1].set(-24);app.refresh()
+        assert app.pic.tobytes()!=orig
+        source=Path(tmp)/'tones.png'
+        im.save(source)
+        path=export(source,tmp,p,150,False,'.tif',lambda _:None,tones=app.tone_values())[0]
+        with Image.open(path) as film:
+            assert ImageOps.invert(film.getchannel('K')).tobytes()==app.pic.tobytes()
+        app.reset_tones();app.refresh()
+        assert app.pic.tobytes()==orig
         app.intent_buttons[1].invoke()
         assert app.intent==PERCEPTUAL and app.pic.tobytes()!=orig
         assert app.pic.tobytes()==ImageOps.invert(plate(im,p,False,PERCEPTUAL)).tobytes()
@@ -607,5 +655,5 @@ if __name__=='__main__':
         try:verify()
         except Exception:
             Path('verification.txt').write_text(traceback.format_exc(),encoding='utf8');sys.exit(1)
-        Path('verification.txt').write_text('PASS: sample editing, undo, independent records and saves, lamp settings, proof, perceptual and relative intent switching, GUI, detection, calibration, mix, PDF and TIFF',encoding='utf8')
+        Path('verification.txt').write_text('PASS: tones, sample editing, undo, independent records and saves, lamp settings, proof, perceptual and relative intent switching, GUI, detection, calibration, mix, PDF and TIFF',encoding='utf8')
     else:start()

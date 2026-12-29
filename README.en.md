@@ -1,8 +1,12 @@
-# Cyanotype Studio 1.4.1 · English (AI-translated)
+# Cyanotype Studio 1.5.0 · English (AI-translated)
 
 [中文](README.md) · Windows x64 · [CC BY-SA 3.0](LICENSE)
 
 Create digital negatives using a cyanotype you exposed yourself. Unzip the English Windows package and run CyanotypeStudio-EN.exe. This portable build is unsigned. Processing stays local. The original Chinese chart labels and geometry are retained for recognition.
+
+## Brightness and contrast
+
+Brightness and contrast apply to every page before inversion. Use +/− for single steps or Reset to restore both. New originals start at zero. Calibration is unchanged.
 
 ## Calibrate
 Print targets/K-A5-1pct.pdf at actual size on film. Expose, wash and allow the print to stabilize. Scan in color at 300 dpi without automatic corrections. Use Open chart and check that dots land at patch centers. For manual alignment click K100, K91, K10, K1, then the isolated K0. Select multiple scans for separate profiles. Save all writes individual JSON files. Select one profile for the current batch.

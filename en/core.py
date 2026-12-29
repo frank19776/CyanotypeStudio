@@ -512,7 +512,16 @@ class Writer:
         self.f.write(f'xref\n0 {n}\n0000000000 65535 f \n'.encode())
         for i in range(1,n):self.f.write(f'{self.off[i]:010d} 00000 n \n'.encode())
         self.f.write(f'trailer\n<< /Size {n} /Root 1 0 R >>\nstartxref\n{off}\n%%EOF\n'.encode())
-def export(src,folder,pr,dpi,mirror,fmt,report,intent=RELATIVE):
+def adjust_tones(im, brightness=0, contrast=0):
+    """Adjust RGB originals around mid-gray before the negative transform."""
+    if not brightness and not contrast:
+        return im
+    values = np.arange(256, dtype=float)
+    gain = 1 + contrast / 100 if contrast < 0 else 1 + contrast / 50
+    values = (values - 127.5) * gain + 127.5 + brightness * 1.275
+    return im.point(np.rint(values).clip(0, 255).astype(int).tolist() * 3)
+
+def export(src,folder,pr,dpi,mirror,fmt,report,intent=RELATIVE,tones=(0,0)):
     folder=Path(folder)
     made=[]
     def target(postfix):
@@ -529,7 +538,7 @@ def export(src,folder,pr,dpi,mirror,fmt,report,intent=RELATIVE):
             writer=Writer(tmp)
         for i,(im,size) in enumerate(pages(src,dpi,intent=intent),1):
             report(f'{Path(src).name}   ·   Page {i}')
-            k=pr.color(plate(im,pr,mirror,intent))
+            k=pr.color(plate(adjust_tones(im,*tones),pr,mirror,intent))
             if fmt=='.pdf':writer.page(k,size)
             else:
                 path=target(f'-{i:03}')
