@@ -321,7 +321,8 @@ def fill_samples(values, edits, step=1):
     return np.interp(idx,idx[keep],out[keep]),keep
 
 class Profile:
-    def __init__(self,raw,rgb,noise,gaps=None,correct=True,channels=None,recipe=None,verified=False,coarse=False,strength=0,turn=-1,radial=False,spatial=False,source="",white_source="",manual=False,auto_strength=None,warning="",edits=None):
+    def __init__(self,raw,rgb,noise,gaps=None,correct=True,channels=None,recipe=None,verified=False,coarse=False,strength=0,turn=-1,radial=False,spatial=False,source="",white_source="",manual=False,auto_strength=None,warning="",edits=None,cmyk_source=""):
+        self.cmyk_source=Path(str(cmyk_source)).name
         self.source=Path(str(source)).name;self.white_source=Path(str(white_source)).name
         self.manual=bool(manual);self.auto_strength=auto_strength;self.warning=str(warning)
         self.raw,self.rgb,self.noise=map(lambda a:np.asarray(a,float),(raw,rgb,noise))
@@ -434,7 +435,7 @@ class Profile:
     def save(self,path):
         Path(path).write_text(self.as_json(),encoding='utf8')
     def as_json(self):
-        return json.dumps(dict(edits=self.edits,source=self.source,white_source=self.white_source,manual=self.manual,auto_strength=self.auto_strength,warning=self.warning,raw=self.raw.tolist(),rgb=self.rgb.tolist(),noise=self.noise.tolist(),gaps=self.gaps.tolist(),correct=self.correct,channels=None if self.channels is None else self.channels.tolist(),recipe=self.recipe,verified=self.verified,coarse=self.coarse,strength=self.strength,turn=self.turn,radial=self.radial,spatial=self.spatial),ensure_ascii=False)
+        return json.dumps(dict(edits=self.edits,cmyk_source=self.cmyk_source,source=self.source,white_source=self.white_source,manual=self.manual,auto_strength=self.auto_strength,warning=self.warning,raw=self.raw.tolist(),rgb=self.rgb.tolist(),noise=self.noise.tolist(),gaps=self.gaps.tolist(),correct=self.correct,channels=None if self.channels is None else self.channels.tolist(),recipe=self.recipe,verified=self.verified,coarse=self.coarse,strength=self.strength,turn=self.turn,radial=self.radial,spatial=self.spatial),ensure_ascii=False)
     def revised(self,**changes):
         args=json.loads(self.as_json());args.update(changes)
         new=Profile(**args)

@@ -37,8 +37,8 @@ class PointEditor:
         self.app=app;self.p=app.profile;self.history=[]
         p=self.p;w=self.w=tk.Toplevel(app.r)
         w.title('Edit samples  /  '+(p.source or 'Current profile'))
-        w.geometry(f'{min(940,w.winfo_screenwidth()-46)}x{min(674,w.winfo_screenheight()-86)}')
-        w.minsize(780,520);w.transient(app.r);w.grab_set()
+        w.geometry(f'{min(app.px(1000),w.winfo_screenwidth()-46)}x{min(app.px(674),w.winfo_screenheight()-86)}')
+        w.minsize(app.px(850),app.px(520));w.transient(app.r);w.grab_set()
         w.configure(bg='white')
         def row(bottom=False):
             f=tk.Frame(w,bg='white');f.pack(side='bottom' if bottom else 'top',fill='x',padx=13,pady=4)

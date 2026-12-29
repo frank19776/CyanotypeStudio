@@ -1,3 +1,7 @@
+# v1.6.0
+
+支持向单黑校准追加 A5 四色实晒稿，核对 84 个采样点后另建合并校准。增加 Windows 系统 DPI 适配。
+
 # v1.5.0
 
 中英文版新增亮度和对比度调节，支持滑块、单步加减、归零和整批导出。
@@ -13,3 +17,4 @@
 下载 Windows x64 便携包，解压后运行 CyanotypeStudio.exe。压缩包内含四份可打印色靶与白场页、中文说明、许可和第三方声明。应用未签名。原稿和个人校准数据仅在本地处理。
 
 项目原创部分采用 [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)，署名 Cyanotype Studio contributors。
+

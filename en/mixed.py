@@ -86,3 +86,14 @@ def read_target(im):
     res=single_four(im)
     if res is None:raise ValueError('No match. Align the K chart manually or crop to the A5 CMYK chart.')
     return res
+
+
+def combine_a5(base, chart, filename):
+    """Keep full-resolution K and lamp readings separate from the four strips."""
+    if base.coarse or base.verified or not chart.coarse or chart.channels is None:
+        raise ValueError("Expected a K chart and a separate A5 CMYK chart.")
+    merged=base.revised(channels=chart.channels.copy(),recipe=None,
+                        cmyk_source=Path(filename).name,
+                        edits={'main':base.edits.get('main',{})})
+    merged.extra_xy=None
+    return merged

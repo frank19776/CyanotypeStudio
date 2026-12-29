@@ -2,7 +2,7 @@
 from core import *
 from point_editor import PointEditor
 from profiles import Record,collect,save_records,from_image,suggested_light
-from mixed import read_target,extra,trial
+from mixed import read_target,extra,trial,single_four,combine_a5
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb
 from PIL import ImageTk, ImageDraw
@@ -10,9 +10,11 @@ import sys,threading,queue,traceback
 NAVY='#102f4c'; BLUE='#1467af'; PALE='#ecf2f7'; MUTED='#48627a';GREEN='#007564'; FONT='Segoe UI'
 TYPES=[('Scans and documents','*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.pdf'),('All files','*.*')]
 INTENTS={'Relative colorimetric':RELATIVE,'Perceptual':PERCEPTUAL}
-GUIDE="""Brightness and contrast apply to every page before inversion. Use +/− for single steps or Reset to restore both. New originals start at zero. Calibration is unchanged.
+GUIDE="""Select a 101-step K profile, then Add A5 CMYK. Open a cropped print of the A5 CMYK chart. Verify the dots, combine, then use the trial mix or print a mixed chart. Save the new profile. The original K profile remains available.
 
- Cyanotype Studio 1.5.0 · English (AI-translated)
+Brightness and contrast apply to every page before inversion. Use +/− for single steps or Reset to restore both. New originals start at zero. Calibration is unchanged.
+
+ Cyanotype Studio 1.6.0 · English (AI-translated)
 
 English · Windows x64 · [CC BY-SA 3.0](LICENSE)
 
@@ -39,11 +41,17 @@ Choose positive originals. Relative colorimetric maps linear luminance with blac
 """
 class App:
     def __init__(self,r):
-        self.r=r;r.title('Cyanotype Studio 1.5.0 / English (AI-translated)');r.configure(bg=PALE)
+        self.r=r;r.title('Cyanotype Studio 1.6.0 / English (AI-translated)');r.configure(bg=PALE)
         r.iconbitmap(str(BASE/'blue.ico'))
-        r.geometry(f'{min(1180,r.winfo_screenwidth()-42)}x{min(794,r.winfo_screenheight()-85)}')
-        r.minsize(920,625)
-        r.tk.call('tk','scaling',1.36)
+        width,height=r.winfo_screenwidth()-42,r.winfo_screenheight()-85
+        native=r.winfo_fpixels('1i')/96
+        scale=max(1.,min(native,width/1060,height/670))
+        self.px=px=lambda n:round(n*scale)
+        if scale < native:
+            r.tk.call('tk','scaling',scale*96/72)
+        r.geometry(f'{min(px(1180),width)}x{min(px(794),height)}')
+        r.minsize(min(width,px(1030)),min(height,px(645)))
+        ttk.Style(r).configure('Treeview',rowheight=px(24))
         r.option_add('*Font',(FONT,10));r.option_add('*Button.Cursor','hand2')
         self.records=[];self.record_index=-1
         self.q=queue.Queue();self.busy=False;self.profile=None;self.scan=None;self.xy=None;self.files=[];self.pic=None;self.points=None;self.current=None;self.buttons=[]
@@ -53,16 +61,17 @@ class App:
         self.scantitle=tk.StringVar(value='No scan yet');self.docname=tk.StringVar(value='Choose PDF, TIFF, PNG or JPEG files')
         self.title=tk.StringVar(value='Alignment');self.metric=tk.StringVar(value='Relative density D / Film K')
         self.help=tk.StringVar(value='Keep all 101 patches including 0% at the bottom.')
-        head=tk.Frame(r,bg=NAVY,height=62);head.pack(fill='x');head.pack_propagate(False)
+        head=tk.Frame(r,bg=NAVY,height=px(62));head.pack(fill='x');head.pack_propagate(False)
         self.label(head,'Cyanotype Studio',17,'white',True).pack(side='left',padx=(22,15))
         self.label(head,'ENGLISH   /   AI-TRANSLATED',9,'#a1cbe8',True).pack(side='left')
         self.btn(head,'Guide',self.guide,kind='dark').pack(side='right',padx=18,pady=12)
         self.lamp_button=self.btn(head,'Lamp correction',self.lamp_dialog,kind='dark')
         self.lamp_button.pack(side='right',pady=12)
-        foot=tk.Frame(r,bg='#dfeaf3',height=34);foot.pack(side='bottom',fill='x');foot.pack_propagate(False)
+        self.btn(head,'Add A5 CMYK',self.append_a5,kind='dark').pack(side='right',padx=8,pady=12)
+        foot=tk.Frame(r,bg='#dfeaf3',height=px(34));foot.pack(side='bottom',fill='x');foot.pack_propagate(False)
         self.label(foot,self.status,9,NAVY).pack(side='left',padx=18)
         body=tk.Frame(r,bg=PALE);body.pack(fill='both',expand=True,padx=14,pady=12)
-        rail=tk.Frame(body,bg='white',width=400);rail.pack(side='right',fill='y',padx=(12,0));rail.pack_propagate(False)
+        rail=tk.Frame(body,bg='white',width=px(400));rail.pack(side='right',fill='y',padx=(12,0));rail.pack_propagate(False)
         side=tk.Frame(rail,bg='white');side.pack(fill='both',expand=True,padx=16,pady=10)
         profile_bar=tk.Frame(side,bg='white');profile_bar.pack(fill='x')
         self.label(profile_bar,'Profile',10,NAVY,True).pack(side='left',padx=(0,5))
@@ -123,7 +132,7 @@ class App:
             slider.grid(row=i,column=2,sticky='ew',padx=6)
             self.tone_scales.append(slider)
             self.label(controls,var,10,BLUE,True).grid(row=i,column=4)
-        controls.columnconfigure(4,minsize=44)
+        controls.columnconfigure(4,minsize=px(44))
         self.btn(controls,'Reset',self.reset_tones).grid(row=0,column=5,rowspan=2)
         self.canvas=tk.Canvas(left,bg='#edf3f8',highlightthickness=0,cursor='crosshair')
         self.canvas.pack(fill='both',expand=True,padx=12)
@@ -170,7 +179,7 @@ class App:
         except queue.Empty:pass
         finally:self.r.after(70,self.poll)
     def guide(self):
-        w=tk.Toplevel(self.r);w.title('Cyanotype Studio / Guide (AI-translated)');w.geometry('670x565')
+        w=tk.Toplevel(self.r);w.title('Cyanotype Studio / Guide (AI-translated)');w.geometry(f'{self.px(670)}x{self.px(565)}')
         sc=ttk.Scrollbar(w);sc.pack(side='right',fill='y')
         t=tk.Text(w,wrap='char',fg=NAVY,bg='white',padx=20,pady=16,spacing2=5,spacing3=5,relief='flat',yscrollcommand=sc.set)
         sc.config(command=t.yview);t.pack(fill='both',expand=True);t.insert('1.0',GUIDE);t.config(state='disabled')
@@ -228,9 +237,47 @@ class App:
             mb.showinfo('Save complete',self.status.get())
     def recipe_text(self):
         return '   '.join(f'{name} {int(v)}%' for name,v in zip('CMYK',self.profile.recipe or [0,0,0,100]))
+    def append_a5(self):
+        base=self.profile
+        if not base or base.coarse or base.verified or self.points is not None:
+            return mb.showinfo('Add A5 CMYK','Select a 101-step K profile first.')
+        rec=self.records[self.record_index]
+        path=fd.askopenfilename(title='Add A5 CMYK',filetypes=TYPES)
+        if not path:return
+        def read():
+            image=first(path,2600)
+            result=single_four(image)
+            if result is None:raise ValueError('No A5 CMYK print detected. Crop to the four paper edges and try again.')
+            chart,xy=result
+            return image,xy,combine_a5(base,chart,path)
+        def review(data):
+            image,xy,merged=data
+            win=tk.Toplevel(self.r)
+            win.title('Add A5 CMYK');win.configure(bg='white');win.transient(self.r);win.grab_set()
+            f=tk.Frame(win,bg='white');f.pack(padx=15,pady=12)
+            self.label(f,rec.name[:32]+' + '+merged.cmyk_source[:32],10,NAVY,True).pack()
+            w,h=image.size
+            image.thumbnail((min(self.px(720),win.winfo_screenwidth()-90),min(self.px(510),win.winfo_screenheight()-250)))
+            draw=ImageDraw.Draw(image)
+            for i,(x,y) in enumerate(xy):
+                x,y=x*image.width/w,y*image.height/h
+                draw.ellipse((x-3,y-3,x+3,y+3),outline='#00ffb8',width=2)
+                if i%21 in (0,20):
+                    draw.text((x,y-10),'CMYK'[i//21]+('100' if i%21==0 else '0'),anchor='ms',fill='white',stroke_width=1,stroke_fill='black')
+            win.thumb=ImageTk.PhotoImage(image)
+            tk.Label(f,image=win.thumb).pack(pady=6)
+            self.label(f,'Check all 84 dots. Use the same film, exposure and processing as the K chart.',9).pack(pady=4)
+            def accept():
+                win.destroy()
+                name=Path(rec.name).stem[:36]+' + '+Path(path).stem[:36]+'.png'
+                self.register([Record(name,merged,rec.xy,rec.encoded,rec.white,rec.warning)])
+                self.mixer()
+            self.row(f,[('Cancel',win.destroy,''),('Combine and mix',accept,'blue')])
+        self.run('Reading A5 CMYK…',read,review)
     def mixer(self):
         p=self.profile
-        if not p or (p.channels is None and not p.verified):
+        if p and p.channels is None and not p.verified:return self.append_a5()
+        if not p:
             return mb.showinfo('CMYK mix','Import the combined A4 chart or a cropped A5 CMYK print. K alone cannot predict other inks.')
         if p.verified:
             return mb.showinfo('Measured CMYK',self.recipe_text()+'\nMeasured curves are tied to the recipe. Reopen the CMYK chart to change it.')
@@ -239,6 +286,7 @@ class App:
         self.label(f,'Single-ink response and mix',14,NAVY,True).pack(anchor='w')
         self.label(f,'ΔD measures the print density change from 0 to 100%, not film density.',9).pack(anchor='w',pady=6)
         grid=tk.Frame(f,bg=PALE);grid.pack(fill='x',pady=6)
+        if p.cmyk_source:self.label(f,'A5 CMYK · '+p.cmyk_source[:48],9,BLUE).pack(anchor='w')
         vals=[];summary=tk.StringVar()
         def changed(*unused):
             try:
@@ -563,6 +611,12 @@ class App:
             if errors:mb.showwarning('Some files failed',msg+'\n'+'\n'.join(errors[:6]))
             else:mb.showinfo('Export complete',msg+'\n\nPrint at actual size. Disable inversion and auto enhancement.')
         self.run('Starting export…',work,done)
+def enable_native_dpi():
+    # Declare system DPI awareness before the first Tk window is created.
+    if sys.platform == 'win32':
+        import ctypes
+        ctypes.windll.user32.SetProcessDPIAware()
+
 def start():
     r=tk.Tk()
     r.report_callback_exception=lambda ty,v,t:mb.showerror('Operation incomplete',str(v))
@@ -622,6 +676,7 @@ def verify():
         assert len(export(out,tmp,p,150,False,'.tif',lambda _:None,PERCEPTUAL))==1
     r.destroy()
 if __name__=='__main__':
+    enable_native_dpi()
     if '--verify' in sys.argv:
         try:verify()
         except Exception:

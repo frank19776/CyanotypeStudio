@@ -1,8 +1,12 @@
-# Cyanotype Studio 1.5.0 · English (AI-translated)
+# Cyanotype Studio 1.6.0 · English (AI-translated)
 
 [中文](README.md) · Windows x64 · [CC BY-SA 3.0](LICENSE)
 
 Create digital negatives using a cyanotype you exposed yourself. Unzip the English Windows package and run CyanotypeStudio-EN.exe. This portable build is unsigned. Processing stays local. The original Chinese chart labels and geometry are retained for recognition.
+
+## Separate A5 CMYK chart
+
+Select a 101-step K profile, then Add A5 CMYK. Open a cropped print of the A5 CMYK chart. Verify the dots, combine, then use the trial mix or print a mixed chart. Save the new profile. The original K profile remains available.
 
 ## Brightness and contrast
 
