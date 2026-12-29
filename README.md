@@ -55,3 +55,8 @@ Cyanotype Studio contributors 以 [知识共享署名—相同方式共享 3.0 �
 
 第三方组件保留各自的许可证，详见[第三方声明](docs/Third-party-notices.zip)。用户的照片、原稿和个人校准文件不包含在本项目中。
 
+
+## 主要贡献者 · Main contributors
+
+- [@frank19776](https://github.com/frank19776) — 项目发起、工艺设计、实晒测试与反馈 / Project lead, process design and print testing
+- OpenAI ChatGPT (Codex) — AI 助手，参与代码实现、自动化测试、文档与英文翻译 / AI assistant for implementation, automated tests, documentation and English translation

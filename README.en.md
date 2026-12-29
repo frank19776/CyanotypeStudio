@@ -26,3 +26,8 @@ Choose positive originals. Relative colorimetric maps linear luminance with blac
 Install Python 3.12 with Tk and run pip install -r requirements-build.txt from the repository root. Run python en/studio.py or change into en and run python -m PyInstaller --noconfirm CyanotypeStudio-EN.spec. Run the executable with --verify for a self-test.
 
 Original work by Cyanotype Studio contributors under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Retain attribution, identify changes and share adaptations alike. See [third-party notices](docs/Third-party-notices.zip).
+
+## Main contributors
+
+- [@frank19776](https://github.com/frank19776) — Project lead, process design and print testing
+- OpenAI ChatGPT (Codex) — AI assistant for implementation, automated tests, documentation and English translation
