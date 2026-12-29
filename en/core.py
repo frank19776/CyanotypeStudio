@@ -25,7 +25,32 @@ def map_lightness(y, black, white):
     target = np.where(level > .08, ((level+.16)/1.16)**3, level*100/(29/3)**3)
     return np.clip((target-floor)/(1-floor),0.,1.)
 
+def to8(im):
+    """Scale 12/16/32-bit and floating-point images down to 8-bit without clipping."""
+    if im.mode not in ('I;16','I;16L','I;16B','I;16N','I','F'): return im
+    a=np.asarray(im)
+    bits,signed=16,False
+    tags=getattr(im,'tag_v2',None)
+    if tags is not None:
+        b=tags.get(258);b=(b,) if isinstance(b,int) else (b or ())
+        if b and len(set(b))==1 and 1<=b[0]<=32: bits=int(b[0])
+        sf=tags.get(339);sf=(sf,) if isinstance(sf,int) else (sf or ())
+        signed=bool(sf) and sf[0]==2
+    if im.mode=='F':
+        lo,span=float(a.min()),float(a.max())-float(a.min())
+        span=span or 1.
+    else:
+        lo=-float(1<<(bits-1)) if signed else 0.
+        span=float((1<<bits)-1)
+    out=np.empty(a.shape,np.uint8)
+    step=max(1,8000000//max(1,a.shape[1]))
+    for y in range(0,a.shape[0],step):
+        out[y:y+step]=np.clip(np.rint((a[y:y+step].astype(np.float32)-lo)*(255./span)),0,255).astype(np.uint8)
+    new=Image.fromarray(out,'L')
+    if 'icc_profile' in im.info: new.info['icc_profile']=im.info['icc_profile']
+    return new
 def srgb(im,intent=RELATIVE):
+    im=to8(im)
     alpha=im.convert('RGBA').getchannel('A') if 'A' in im.getbands() or 'transparency' in im.info else None
     icc=im.info.get('icc_profile')
     if im.mode not in ('RGB','CMYK','L','LAB'): im=im.convert('L' if im.mode=='LA' else 'RGB')
