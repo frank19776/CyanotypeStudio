@@ -14,7 +14,7 @@ GUIDE="""Select a 101-step K profile, then Add A5 CMYK. Open a cropped print of 
 
 Brightness and contrast apply to every page before inversion. Use +/− for single steps or Reset to restore both. New originals start at zero. Calibration is unchanged.
 
- Cyanotype Studio 1.6.0 · English (AI-translated)
+ Cyanotype Studio 1.6.1 · English (AI-translated)
 
 English · Windows x64 · [CC BY-SA 3.0](LICENSE)
 
@@ -41,7 +41,7 @@ Choose positive originals. Relative colorimetric maps linear luminance with blac
 """
 class App:
     def __init__(self,r):
-        self.r=r;r.title('Cyanotype Studio 1.6.0 / English (AI-translated)');r.configure(bg=PALE)
+        self.r=r;r.title('Cyanotype Studio 1.6.1 / English (AI-translated)');r.configure(bg=PALE)
         r.iconbitmap(str(BASE/'blue.ico'))
         width,height=r.winfo_screenwidth()-42,r.winfo_screenheight()-85
         native=r.winfo_fpixels('1i')/96

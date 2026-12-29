@@ -2,7 +2,7 @@
 from core import *
 from PIL import ImageDraw,ImageFont
 U=np.array([[27+j*8.55,36.25+r*27.5] for r in range(4) for j in range(21)],np.float32)
-def colors(im,H):
+def colors(im,H,above=False):
     a=np.asarray(im)
     xx,yy=np.meshgrid(np.linspace(-2.15,2.15,17),np.linspace(-6,6,27))
     pts=U[:,None,:]+np.stack([xx.ravel(),yy.ravel()],-1)
@@ -16,22 +16,68 @@ def colors(im,H):
     if span<.04 or (k-isotonic(k)).std()>.12*span or np.median(std)>.12*span:return None
     if (np.ptp(med[:3],axis=1)>.012).sum()<1 or (med[:,-1]-med[:,0]<-.03).any():return None
     # Top and bottom whitespace between strips must be dark on the print.
-    flank=proj(H,U+[0,13.2]).reshape(84,1,2)
+    flank=proj(H,U+[0,-13.2 if above else 13.2]).reshape(84,1,2)
     back=luminance(cv.remap(a,flank,None,cv.INTER_LINEAR)).ravel().reshape(4,21)
     edge=np.mean(med[-1,-6:])-np.mean(back[-1,:6])
     if edge<.15*span:return None
     quality=edge/(span+.01)-np.mean(std)/span+np.mean((med[:,-1]-med[:,0]))*.2
     return quality,med,np.median(rgb,1).reshape(4,21,3)[:,::-1],std[:,::-1],proj(H,U)
+def strip_alignment(red):
+    # Fit the three inter-row gaps. Bottom paper margin may be cropped.
+    h,w=red.shape
+    signal=np.median(red[:,int(.119*w):int(.285*w)],axis=1)
+    signal=cv.GaussianBlur(signal.astype(np.float32)[:,None],(1,7),1.4).ravel()
+    pitch=np.linspace(.122,.139,45)[:,None]*w
+    first=np.linspace(.224,.293,64)[None,:]*h
+    def sample(offset):
+        return signal[np.rint(first+pitch*offset).astype(int).clip(0,h-1)]
+    scores=np.zeros((45,64))
+    for row in range(3):
+        gap=sample(row+.50)
+        scores+=np.minimum(sample(row+.29)-gap,sample(row+.71)-gap)
+        scores+=.4*(sample(row+.36)+sample(row+.64)-2*gap)
+    scores-=180*abs(pitch/w-27.5/210)+100*abs(first/h-36.25/148)
+    scores[(first+3.23*pitch>=h)]=-1e4
+    i,j=np.unravel_index(scores.argmax(),scores.shape)
+    return float(scores[i,j]),first[0,j]/h,pitch[i,0]/h
+
 def single_four(im):
     w,h=im.size
     best=None
+    red=np.asarray(im.getchannel('R'))
     for n in range(4):
         corners=np.roll(np.float32([[0,0],[w,0],[w,h],[0,h]]),n,axis=0)
         if not 1.12<np.linalg.norm(corners[1]-corners[0])/np.linalg.norm(corners[2]-corners[1])<1.8:continue
         for dest in [corners,corners[[1,0,3,2]]]:
-            H=cv.getPerspectiveTransform(np.float32([[0,0],[210,0],[210,148],[0,148]]),dest)
-            res=colors(im,H)
-            if res is not None and (best is None or res[0]>best[0]):best=res
+            rect=np.float32([[0,0],[210,0],[210,148],[0,148]])
+            H=cv.getPerspectiveTransform(rect,dest)
+            height=round(720*np.linalg.norm(dest[2]-dest[1])/np.linalg.norm(dest[1]-dest[0]))
+            view=cv.warpPerspective(red,cv.getPerspectiveTransform(dest,rect*[np.float32(720/210),np.float32(height/148)]),(720,height))
+            score,start,step=strip_alignment(view)
+            if score<5:continue
+            sy=step*148/27.5
+            fitted=H@np.array([[1,0,0],[0,sy,start*148-36.25*sy],[0,0,1]])
+            # Refine horizontal pitch from repeated dark dividers on the inked end.
+            offsets=np.arange(-7,8,.5)[:,None,None]
+            scales=np.linspace(.965,1.045,65)[None,:,None]
+            edges=720/210*(27+(np.arange(1,9)-.5)*8.55*scales)+offsets
+            evidence=np.zeros(edges.shape)
+            for row in range(4):
+                cy=(start+row*step)*height
+                band=step*height*.24
+                line=np.median(view[int(cy-band):int(cy+band)],axis=0)
+                ix=np.rint(edges).astype(int)
+                evidence+=np.minimum(line[ix-5],line[ix+5])-line[ix]
+            quality=np.clip(evidence,0,120).sum(axis=2)
+            ii,jj=np.unravel_index(quality.argmax(),quality.shape)
+            if (evidence[ii,jj]>15).sum()>=4:
+                sx=scales[0,jj,0]
+                dx=offsets[ii,0,0]*210/720+27*(1-sx)
+                fitted=fitted@np.array([[sx,0,dx],[0,1,0],[0,0,1]])
+            res=colors(im,fitted,above=True)
+            if res is None:continue
+            rank=score+min(res[0],1)*8
+            if best is None or rank>best[0]:best=(rank,*res[1:])
     if best is None:return None
     _,ch,rgb,noise,xy=best
     def expand(a):return np.interp(np.arange(101),np.arange(21)*5,a)

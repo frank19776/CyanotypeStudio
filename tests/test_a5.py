@@ -32,3 +32,17 @@ class A5Test(unittest.TestCase):
                 self.assertEqual(saved.cmyk_source,'a5.tif')
                 self.assertEqual(saved.recipe,p.recipe)
         self.assertIsNone(single_four(Image.new('RGB',image.size,'white')))
+
+    def test_cropped_bottom_and_stronger_yellow(self):
+        image=Image.new('RGB',(704,453),(18,56,96))
+        pen=ImageDraw.Draw(image)
+        for i in range(84):
+            r,j=divmod(i,21)
+            x=89+29.3*j
+            y=118+94*r
+            v=int((20-j)*[2,4,8,5][r])
+            pen.rectangle((x-13,y-38,x+13,y+38),fill=(18+v,56+v,96+v))
+        profile,xy=single_four(image)
+        np.testing.assert_allclose(xy[::21,1],[118,212,306,400],atol=6)
+        self.assertGreater(profile.channels[2,-1],profile.channels[3,-1])
+        self.assertTrue(xy[0,0]<xy[20,0])

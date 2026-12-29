@@ -70,7 +70,7 @@ GUIDE="""先选 101 档单黑校准，再点「追加 A5 四色」，导入沿�
 PDF 为逐页栅格化的纯 K 或 CMYK 印版，TIFF 每页一张。图像保留原像素，按文件分辨率确定尺寸，缺失时采用所选 dpi。PDF 保留页面尺寸。源文件不修改，文件重名自动编号。全部处理在本机完成。"""
 class App:
     def __init__(self,r):
-        self.r=r;r.title('蓝晒制版 1.6.0   /   Cyanotype Studio');r.configure(bg=PALE)
+        self.r=r;r.title('蓝晒制版 1.6.1   /   Cyanotype Studio');r.configure(bg=PALE)
         r.iconbitmap(str(BASE/'blue.ico'))
         width,height=r.winfo_screenwidth()-42,r.winfo_screenheight()-85
         native=r.winfo_fpixels('1i')/96

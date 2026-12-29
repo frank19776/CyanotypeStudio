@@ -1,4 +1,4 @@
-# Cyanotype Studio 1.6.0 · English (AI-translated)
+# Cyanotype Studio 1.6.1 · English (AI-translated)
 
 [中文](README.md) · Windows x64 · [CC BY-SA 3.0](LICENSE)
 
