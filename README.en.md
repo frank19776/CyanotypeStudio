@@ -31,3 +31,4 @@ Original work by Cyanotype Studio contributors under [CC BY-SA 3.0](https://crea
 
 - [@frank19776](https://github.com/frank19776) — Project lead, process design and print testing
 - OpenAI ChatGPT (Codex) — AI assistant for implementation, automated tests, documentation and English translation
+- DeepSeek — AI assistant that helped refine some initial ideas from the project lead

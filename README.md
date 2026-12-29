@@ -60,3 +60,4 @@ Cyanotype Studio contributors 以 [知识共享署名—相同方式共享 3.0 �
 
 - [@frank19776](https://github.com/frank19776) — 项目发起、工艺设计、实晒测试与反馈 / Project lead, process design and print testing
 - OpenAI ChatGPT (Codex) — AI 助手，参与代码实现、自动化测试、文档与英文翻译 / AI assistant for implementation, automated tests, documentation and English translation
+- DeepSeek — AI 助手，补充和完善了项目发起人的部分构想 / AI assistant that helped refine some initial ideas from the project lead
