@@ -69,6 +69,7 @@ GUIDE="""选择原稿后，点「尺寸与打印机」读取驱动设置，按�
 输出
 PDF 为逐页栅格化的纯 K 或 CMYK 印版，TIFF 每页一张。图像保留原像素，按文件分辨率确定尺寸，缺失时采用所选 dpi。PDF 保留页面尺寸。源文件不修改，文件重名自动编号。全部处理在本机完成。"""
 from stack_ui import Launcher
+from lamp_ui import choose_lamp
 from paper import Paper,pair_pdf
 from paper_ui import edit_layout,sizes_text
 from proofs import export_proofs
@@ -76,7 +77,7 @@ from stacking import StackOptions
 
 class App:
     def __init__(self,r,back=None):
-        self.r=r;r.title('蓝晒制版 2.1.0   /   Cyanotype Studio');r.configure(bg=PALE)
+        self.r=r;r.title('蓝晒制版 2.1.1   /   Cyanotype Studio');r.configure(bg=PALE)
         r.iconbitmap(str(BASE/'blue.ico'))
         width,height=r.winfo_screenwidth()-42,r.winfo_screenheight()-85
         native=r.winfo_fpixels('1i')/96
@@ -372,57 +373,10 @@ class App:
         angle='自动' if p.turn==-1 else str(p.turn)+'°'
         return f'灯补 {p.strength}%  ·  '+('对称中心' if p.radial else '实测拟合')+'  ·  '+angle
     def lamp_dialog(self):
-        p=self.profile
-        if p is None:return mb.showinfo('晒相灯补正','请先导入实晒色靶，或载入已保存的校准。')
-        win=tk.Toplevel(self.r);win.title('晒相灯补正  /  底蓝分布');win.transient(self.r);win.grab_set()
-        win.configure(bg='white');win.resizable(False,False)
-        f=tk.Frame(win,bg='white');f.pack(padx=20,pady=12)
-        self.label(f,'晒相灯补正',14,NAVY,True).pack(anchor='w')
-        ok=p.valid and p.correct
-        hint='从 110 处行间底蓝估计。深蓝区域加大遮光，浅蓝区域减少遮光。' if ok else '此校准无可靠的行间底蓝，暂用对称中心模型。'
-        self.label(f,hint,9).pack(anchor='w',pady=4)
-        opt=tk.Frame(f,bg='white');opt.pack(fill='x')
-        radial=tk.BooleanVar(value=p.radial or not ok)
-        level=tk.IntVar(value=p.strength)
-        dirs={'自动':-1,'0°':0,'90°':90,'180°':180,'270°':270}
-        turn=tk.StringVar(value=next(k for k,v in dirs.items() if v==p.turn))
-        dim=self.current.size if self.current else (210,148)
-        canvas=tk.Canvas(f,width=460,height=192,bg=PALE,highlightthickness=0)
-        canvas.pack(fill='x',pady=5)
-        message=tk.StringVar();self.label(f,message,9,BLUE,True).pack(anchor='w')
-        suggested=0 if p.warning else suggested_light(p)
-        def redraw(*_):
-            w,h=(246,174) if dim[0]>=dim[1] else (123,174)
-            field=lamp_map(p,w,h,dirs[turn.get()],radial.get())
-            yy,xx=np.unravel_index(field.argmax(),field.shape)
-            scaled=np.clip((field-.70)/.72,0,1)
-            a=np.uint8([211,235,244]+scaled[...,None]*[-206,-191,-150])
-            canvas.img=ImageTk.PhotoImage(Image.fromarray(a))
-            canvas.delete('all');canvas.create_image(138,96,image=canvas.img)
-            for i,(txt,col) in enumerate([('底蓝较深','#0a3667'),('接近中值','#4183b1'),('底蓝较浅','#bfddee')]):
-                y=48+46*i
-                canvas.create_rectangle(296,y-9,316,y+9,outline='',fill=col)
-                canvas.create_text(331,y,text=txt,anchor='w',fill=NAVY,font=(FONT,10))
-            note='此图建议关闭或手动试晒' if not suggested else f'此图试晒建议 {suggested}%'
-            message.set(f'当前强度 {level.get()}%    /    '+note)
-        for value,label in [(False,'实测拟合'),(True,'对称中心')]:
-            tk.Radiobutton(opt,text=label,variable=radial,value=value,bg='white',command=redraw,state='normal' if (ok or value) else 'disabled').pack(side='left')
-        angle=ttk.Combobox(opt,width=6,textvariable=turn,values=list(dirs),state='readonly')
-        angle.pack(side='right');angle.bind('<<ComboboxSelected>>',redraw)
-        self.label(opt,'方向',9).pack(side='right',padx=5)
-        tk.Scale(f,from_=0,to=100,resolution=5,variable=level,orient='horizontal',showvalue=False,command=redraw,bg='white',activebackground=BLUE,troughcolor='#c4dfef',highlightthickness=0).pack(fill='x',pady=6)
-        self.label(f,'自动方向按横版 0°、竖版顺时针 90°。请保持晒印位置和幅面一致。',9).pack(anchor='w')
-        self.label(f,'补正会替代旧版分区制版。手持反光和涂布差异会影响估计结果。',9).pack(anchor='w',pady=(2,8))
-        def apply():
-            p.spatial=False
-            set_lamp(p,level.get(),dirs[turn.get()],radial.get())
-            win.destroy()
+        def done():
             if self.current and self.points is None and self.mode!='plate':self.mode='light'
             self.update_profile();self.status.set(self.lamp_text()+'   /   保存校准可保留设置。')
-        def choose(n):
-            level.set(n);redraw()
-        self.row(f,[('关闭补正',lambda:choose(0),''),('按图估算',lambda:(radial.set(not ok),choose(suggested)),''),('取消',win.destroy,''),('应用',apply,'blue')])
-        redraw()
+        return choose_lamp(self,self.profile,done)
     def update_profile(self):
         p=self.profile
         if self.record_index>=0:
@@ -764,6 +718,18 @@ def verify():
         sw.paper=Paper('A4',mode='fit',pairing='pair')
         sw.select(4)
         assert sw.img.size==im.size
+        r.update()
+        sw.step_tone(sw.tones[0],12)
+        sw.step_tone(sw.tones[1],-9)
+        sw.refresh()
+        assert sw.opts().tones==(12,-9)
+        sw.reset_tones()
+        set_lamp(ps[0],45,-1,True)
+        sw.select(5)
+        assert sw.img.size==im.size
+        dlg=sw.lamp_dialog()
+        r.update()
+        dlg.destroy()
         assert stack_pdf([out],result,ps,StackOptions(output=sw.paper,dpi=150))==2
         png=export_proofs([source],tmp,ps,StackOptions(),lambda msg:None,True)[0]
         with Image.open(png) as check:
@@ -775,5 +741,5 @@ if __name__=='__main__':
         try:verify()
         except Exception:
             Path('verification.txt').write_text(traceback.format_exc(),encoding='utf8');sys.exit(1)
-        Path('verification.txt').write_text('PASS: two-up PDF and full-size proof PNG, stack UI and PDF, tones, sample editing, undo, independent records and saves, lamp settings, proof, perceptual and relative intent switching, GUI, detection, calibration, mix, PDF and TIFF',encoding='utf8')
+        Path('verification.txt').write_text('PASS: stack lamp and tones, two-up PDF and full-size proof PNG, stack UI and PDF, tones, sample editing, undo, independent records and saves, lamp settings, proof, perceptual and relative intent switching, GUI, detection, calibration, mix, PDF and TIFF',encoding='utf8')
     else:start()

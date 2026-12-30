@@ -10,6 +10,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageTk, ImageOps
 from core import BASE, RELATIVE, PERCEPTUAL, pages
 from profiles import collect
+from lamp_ui import choose_lamp
+from core import adjust_tones
 from paper import Paper
 from paper_ui import edit_layout,sizes_text
 from proofs import export_proofs,stack_proof
@@ -32,7 +34,7 @@ class Style:
                              (r.winfo_screenwidth()-36)/1040))
         r.configure(bg=PALE)
         r.iconbitmap(str(BASE/'blue.ico'))
-        r.title('Cyanotype Studio 2.1.0 · English (AI-translated)' if en else '蓝晒制版 2.1.0  /  Cyanotype Studio')
+        r.title('Cyanotype Studio 2.1.1 · English (AI-translated)' if en else '蓝晒制版 2.1.1  /  Cyanotype Studio')
 
     def px(self,n):
         return round(self.scale*n)
@@ -49,7 +51,7 @@ class Style:
         return tk.Button(f,text=text,command=fn,font=(self.font,-self.px(13),'bold'),
                          bg=color or '#e6f0fa',fg=WHITE if color else NAVY,relief='flat',
                          bd=0,activebackground='#c9e3f6',activeforeground=NAVY,
-                         cursor='hand2',padx=self.px(10),pady=self.px(6),**kw)
+                         cursor='hand2',padx=self.px(10),pady=self.px(kw.pop('pady_override',6)),**kw)
 
 
 class Launcher(Style):
@@ -60,7 +62,7 @@ class Launcher(Style):
         t=self.tr
         top=tk.Frame(r,bg=NAVY)
         top.pack(fill='x')
-        self.label(top,'CYANOTYPE STUDIO    /    2.1',10,'#9cd9ed',True).pack(anchor='w',padx=28,pady=(22,0))
+        self.label(top,'CYANOTYPE STUDIO    /    2.1.1',10,'#9cd9ed',True).pack(anchor='w',padx=28,pady=(22,0))
         self.label(top,t('选择制版模式','Choose a workspace'),21,WHITE,True).pack(anchor='w',padx=28,pady=(4,20))
         cards=tk.Frame(r,bg=PALE)
         cards.pack(padx=18,pady=(18,10))
@@ -140,8 +142,10 @@ class StackWindow(Style):
         head.pack(fill='x')
         self.button(head,t('‹  切换模式','‹  Modes'),back,'#294e6b').pack(side='left',padx=14,pady=12)
         self.label(head,t('叠片模式','Film stacking'),15,WHITE,True).pack(side='left')
-        self.label(head,'  /  2.1   K',10,'#aed8e6').pack(side='left')
+        self.label(head,'  /  2.1.1   K',10,'#aed8e6').pack(side='left')
         self.button(head,t('校准与套准说明','Calibration & alignment'),self.help,'#294e6b').pack(side='right',padx=14)
+        self.lamp_button=self.button(head,t('晒相灯补正','Lamp correction'),self.lamp_dialog,'#294e6b')
+        self.lamp_button.pack(side='right')
         self.label(r,self.status,9,TEXT).pack(side='bottom',fill='x',padx=16,pady=(0,8))
         body=tk.Frame(r,bg=PALE)
         body.pack(expand=True,fill='both',padx=12,pady=10)
@@ -200,26 +204,129 @@ class StackWindow(Style):
         nav=tk.Frame(preview,bg=WHITE)
         nav.pack(fill='x',padx=10,pady=10)
         self.tabs=[]
-        for i,title in enumerate([t('原稿','Original'),t('主片','Base'),t('补偿片 1','Mask 1'),t('补偿片 2','Mask 2'),t('蓝晒估样','Proof')]):
+        for i,title in enumerate([t('原稿','Original'),t('主片','Base'),t('补偿片 1','Mask 1'),t('补偿片 2','Mask 2'),t('蓝晒估样','Proof'),t('灯下估样','Lamp proof')]):
             b=self.button(nav,title,lambda j=i:self.select(j))
             b.pack(side='left',padx=2)
             self.tabs.append(b)
         self.caption=tk.StringVar()
         self.label(preview,self.caption,9,TEXT).pack(side='bottom',fill='x',padx=14,pady=10)
+        self.tone_controls(preview)
         self.canvas=tk.Canvas(preview,bg='#eff4f8',highlightthickness=0)
         self.canvas.pack(fill='both',expand=True,padx=12)
         self.canvas.bind('<Configure>',lambda e:self.draw())
         self.refresh()
 
+    def row(self,parent,items):
+        line=tk.Frame(parent,bg=WHITE)
+        line.pack(fill='x')
+        for i,(label,cmd,kind) in enumerate(items):
+            line.columnconfigure(i,weight=1,uniform='lamp')
+            self.button(line,label,cmd,BLUE if kind=='blue' else None).grid(row=0,column=i,sticky='ew',padx=2)
+
+    def lamp_dialog(self):
+        if self.busy:return
+        p=self.profiles()[0]
+        def done():
+            if self.current is not None:
+                self.view=5 if all(self.profiles()) and self.tabs[5].cget('state')=='normal' else 1
+            self.refresh()
+            self.status.set(self.tr('已按单片校准更新整组叠片灯补。','Updated the shared lamp field for this stack.'))
+        return choose_lamp(self,p,done)
+
+    def tone_controls(self,parent):
+        self.tones=[tk.IntVar(value=0),tk.IntVar(value=0)]
+        self.tone_scales=[]
+        box=tk.Frame(parent,bg=WHITE)
+        box.pack(side='bottom',fill='x',padx=12,pady=(2,5))
+        box.columnconfigure(2,weight=1)
+        box.columnconfigure(4,minsize=self.px(45))
+        for i,name in enumerate([self.tr('亮度','Brightness'),self.tr('对比度','Contrast')]):
+            var=self.tones[i]
+            self.label(box,name,10,NAVY,True).grid(row=i,column=0,sticky='w',padx=(0,8))
+            for col,step,text in [(1,-1,'−'),(3,1,'+')]:
+                self.button(box,text,lambda v=var,d=step:self.step_tone(v,d),pady_override=1).grid(row=i,column=col,pady=1)
+            slider=tk.Scale(box,variable=var,from_=-100,to=100,orient='horizontal',showvalue=False,
+                            highlightthickness=0,bg=WHITE,troughcolor=PALE,bd=0,sliderlength=16,command=self.tone_change)
+            slider.grid(row=i,column=2,sticky='ew',padx=7)
+            self.tone_scales.append(slider)
+            self.label(box,var,10,BLUE,True).grid(row=i,column=4)
+        self.button(box,self.tr('归零','Reset'),self.reset_tones).grid(row=0,column=5,rowspan=2)
+        graph=tk.Frame(parent,bg=WHITE)
+        graph.pack(side='bottom',fill='x',padx=12)
+        head=tk.Frame(graph,bg=WHITE)
+        head.pack(fill='x')
+        self.curve_label=tk.StringVar()
+        self.label(head,self.curve_label,9,NAVY,True).pack(side='left')
+        self.colors=['#1765ae','#007868','#b94c23']
+        for i in reversed(range(3)):
+            self.label(head,self.tr(f'● {i+1} 张',f'● {i+1}'),9,self.colors[i],True).pack(side='right',padx=5)
+        self.plot=tk.Canvas(graph,bg='#f1f6fa',height=self.px(98),highlightthickness=0,cursor='crosshair')
+        self.plot.pack(fill='x',pady=3)
+        self.plot.bind('<Configure>',lambda e:self.graph())
+        self.plot.bind('<Motion>',lambda e:self.graph(e.x))
+        self.plot.bind('<Leave>',lambda e:self.graph())
+
+    def step_tone(self,var,step):
+        if self.busy:return
+        var.set(max(-100,min(100,var.get()+step)))
+        self.tone_change()
+
+    def reset_tones(self):
+        if self.busy:return
+        for v in self.tones:v.set(0)
+        self.tone_change()
+
+    def tone_change(self,*args):
+        if self.current is not None and self.view<0:
+            self.view=4 if self.tabs[4].cget('state')=='normal' else 0
+        self.schedule()
+
+    def graph(self,mouse=None):
+        c=self.plot
+        c.delete('all')
+        w,h=c.winfo_width(),c.winfo_height()
+        if w<100 or h<40:return
+        s=self.px
+        left,right,top,bot=s(38),w-s(23),s(10),h-s(20)
+        self.curve_label.set(self.tr('相对密度 D / 透明片 K · 共用最亮白点','Density D / Film K · shared white'))
+        data=[(j,p) for j,p in enumerate(self.profiles()) if p is not None]
+        font=(self.font,-s(11))
+        if not data:
+            c.create_text(w/2,h/2,text=self.tr('导入校准后显示各层实测点和拟合曲线','Load profiles to compare samples and fitted curves'),font=font,fill=TEXT)
+            return
+        white=max(p.white for j,p in data)
+        def density(y):
+            return -np.log10(np.maximum(y,1e-6)/white)
+        mx=max(.1,max(float(density(p.black)) for j,p in data))
+        def x(k):return left+(right-left)*k/100
+        def y(d):return bot-(bot-top)*max(0,min(mx,d))/mx
+        for v in (0,mx/2,mx):
+            c.create_line(left,y(v),right,y(v),fill='#cddde9')
+            c.create_text(left-4,y(v),text=f'{v:.2f}',anchor='e',fill=TEXT,font=font)
+        for k in [0,25,50,75,100]:
+            c.create_text(x(k),bot+s(10),text=f'{k}%',fill=TEXT,font=font)
+        for j,p in data:
+            col=self.colors[j]
+            for k,d in enumerate(density(p.norm)):
+                if p.kept[k]:
+                    c.create_oval(x(k)-1.2,y(d)-1.2,x(k)+1.2,y(d)+1.2,fill=col,outline='')
+            c.create_line(*[(x(k),y(d)) for k,d in enumerate(density(p.fit))],fill=col,width=2,tags='fit')
+        if mouse is not None:
+            k=max(0,min(100,round(100*(mouse-left)/(right-left))))
+            c.create_line(x(k),top,x(k),bot,fill=NAVY,dash=(2,2))
+            self.curve_label.set(f'K{k}   /   D    '+'    '.join(f'{j+1} → {density(p.fit[k]):.3f}' for j,p in data))
+
     def help(self):
         mb.showinfo(self.tr('叠片模式','Film stacking'),self.tr(
             '使用 targets/Stack-K101-A4.pdf 的前两页或全部三页。\n\n'
+            '曲线用各层最亮的 K100 作共同白点。移动鼠标查看各层密度。亮度和对比度作用于本批原稿。晒相灯补正只按单片灯场计算一次。选择「灯下估样」后导出 PNG 可保留灯光残差估算。\n\n'
             '1. 用同一设置打印两张或三张完全相同的 101 档 K 靶。分别用单片、双片、三片对齐实晒。每次保持灯距、曝光、纸张和冲洗一致。\n\n'
             '2. 锁定扫描亮度或手机曝光与白平衡。依次导入实晒图片或常规模式保存的纯 K 校准。核对 K100、K0 和纸白读数。\n\n'
             '3. 主片为正常负片。补偿片仅在主片 K 超过起点时加墨，白色区域不喷墨。补偿量由实测关系插值估算，先做小样。\n\n'
             '4. 「尺寸与打印机」可读取纸张和边距。A4 双联先印主片和补偿片 1，再沿虚线裁切。随图像尺寸选项保留至少 15 mm 套准区。单面按 100% 打印，关闭驱动反相、缩放和自动增强。\n\n'
             '5. 让主片靠近纸面，所有三角同向。透光对准左上和右下十字，再核对另两角圆环同心。固定一边，遮住图外标记再曝光。',
             'Use the first two pages or all three pages of targets/Stack-K101-A4.pdf.\n\n'
+            'Curves share the brightest measured K100. Hover to compare densities. Tone controls apply to the batch. Lamp correction uses the single-film field once. Select Lamp proof before exporting PNG to include estimated residuals.\n\n'
             'Print identical 101-step K charts. Expose one, two and optionally three registered copies separately. Use the same exposure, paper, processing and locked camera or scanner settings.\n\n'
             'Load the print images or saved K profiles. Check K100, K0 and the white readings. Only the base receives the full negative. Masks add ink above Start K. White stays ink-free. Estimated unequal ink levels need a test print.\n\n'
             'Size & printer reads paper and margins. A4 two-up pairs the base and first mask. Cut along the dashed line. Match image adds at least 15 mm per edge. Print single-sided at 100% with no inversion or enhancement.\n\n'
@@ -306,27 +413,29 @@ class StackWindow(Style):
     def opts(self):
         return StackOptions(self.knee.get(),self.strength.get(),self.sharp.get(),self.mirror.get(),
                             PERCEPTUAL if self.perceptual.get() else RELATIVE,int(self.dpi.get()),
-                            output=self.paper)
+                            tones=tuple(v.get() for v in self.tones),output=self.paper)
 
     def add(self):
         if self.busy:return
         paths=fd.askopenfilenames(parent=self.r,title=self.tr('选择原稿','Choose originals'),
                                   filetypes=[('PDF / Images','*.pdf *.png *.jpg *.jpeg *.tif *.tiff *.webp *.bmp')])
-        if paths:self.read_source(paths)
+        if paths:self.read_source(paths,reset=True)
 
-    def read_source(self,paths):
+    def read_source(self,paths,reset=False):
         opts=self.opts()
         def read(report):
             g=pages(paths[0],opts.dpi,preview=1250,intent=opts.intent)
             try:return next(g)
             finally:g.close()
         def done(data):
+            if reset:
+                for var in self.tones:var.set(0)
             self.current,self.size=data
             self.current_intent=opts.intent
             self.current_dpi=opts.dpi
             self.sources=paths
             self.file_button.config(text=f'{len(paths)}   /   '+Path(paths[0]).name[:30])
-            self.select(1 if self.records[0] else 0)
+            self.select((1 if self.records[0] else 0) if reset else self.view)
         self.run(read,done)
 
     def change_options(self):
@@ -359,9 +468,12 @@ class StackWindow(Style):
         except ValueError as e:
             valid=False
             self.info.set(str(e))
+        level=profiles[0].strength if profiles[0] else 0
+        self.lamp_button.configure(text=t('晒相灯补正','Lamp correction')+f'  {level}%')
+        self.graph()
         for j,b in enumerate(self.tabs):
             b.config(bg=BLUE if j==self.view else '#e6f0fa',fg=WHITE if j==self.view else NAVY,
-                     state='normal' if j==0 or (j==1 and profiles[0]) or (valid and (j==4 or j<=len(profiles))) else 'disabled')
+                     state='normal' if j==0 or (j==1 and profiles[0]) or (valid and (j>=4 or j<=len(profiles))) else 'disabled')
         opts=self.opts()
         if self.size:
             try:self.dim.set(sizes_text(self.paper.plan(self.size,True),self.en))
@@ -382,11 +494,14 @@ class StackWindow(Style):
         elif self.current is None:
             self.caption.set(t('先校准，再选择需要制版的正像原稿。','Calibrate, then choose your positive originals.'))
         elif self.view==0:
-            self.img=self.current
+            self.img=adjust_tones(self.current,*opts.tones)
             self.caption.set(t('第一份原稿 · 第 1 页','First original · Page 1'))
-        elif self.view==4 and valid:
-            self.img=stack_proof(self.current,profiles,opts,self.en)
+        elif self.view in (4,5) and valid:
+            self.img=stack_proof(self.current,profiles,opts,self.en,simulate=self.view==5)
             self.caption.set(t('按实测曲线估算的蓝晒正像，不含纸边与套准标记。','Estimated positive without paper borders or registration marks.'))
+            if self.view==5:
+                p=profiles[0]
+                self.caption.set(t('实测灯场与补正后残差','Lamp field and residual exposure')+f'  ·  {level}%' if p.radial or (p.valid and p.correct) else t('缺少灯场数据，显示均匀光估样','No lamp data. Showing uniform light.'))
         elif profiles[0] and (self.view==1 or (valid and self.view<=len(profiles))):
             film=make_base(self.current,profiles[0],opts)
             if self.view>1:film=film.point(mask_tables(profiles,opts,self.en)[self.view-2])
@@ -433,10 +548,11 @@ class StackWindow(Style):
         if not folder:return
         opts=self.opts()
         def done(files):
-            self.select(4)
+            self.select(5 if simulate else 4)
             self.status.set(f'{len(files)} PNG  ·  {folder}')
             mb.showinfo('PNG',self.status.get(),parent=self.r)
-        self.run(lambda report:export_proofs(self.sources,folder,ps,opts,report,True,self.en),done)
+        simulate=self.view==5
+        self.run(lambda report:export_proofs(self.sources,folder,ps,opts,report,True,self.en,simulate),done)
 
     def export(self):
         if self.busy:return

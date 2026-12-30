@@ -83,3 +83,52 @@ class OutputTests(unittest.TestCase):
                 self.assertGreater(sum(out.getpixel((255,0))),sum(out.getpixel((0,0))))
             tiffs=export(path,d,ps[0],300,False,'.tif',lambda _:None,paper=Paper(mode='width',value=123))
             with Image.open(tiffs[0]) as out:self.assertAlmostEqual(out.width*25.4/out.info['dpi'][0],123,places=2)
+
+    def test_stack_uses_tones_once(self):
+        from stacking import make_base
+        from core import plate
+        ps,im=fixture()
+        opts=StackOptions(tones=(15,12))
+        corrected=adjust_tones(im,15,12)
+        np.testing.assert_array_equal(make_base(im,ps[0],opts),plate(corrected,ps[0],False))
+        np.testing.assert_array_equal(stack_proof(im,ps,opts),stack_proof(corrected,ps,StackOptions()))
+        self.assertNotEqual(stack_proof(im,ps,opts).tobytes(),stack_proof(im,ps,StackOptions()).tobytes())
+        with tempfile.TemporaryDirectory() as tmp:
+            src=Path(tmp)/'ramp.png'
+            im.save(src)
+            out=export_proofs([src],tmp,ps,opts,lambda _:None,True)[0]
+            with Image.open(out) as png:np.testing.assert_array_equal(png,stack_proof(im,ps,opts))
+
+    def test_single_lamp_on_stack(self):
+        from stacking import make_base
+        from core import set_lamp
+        ps,im=fixture()
+        opts=StackOptions(tones=(5,-8),mirror=True)
+        uniform=stack_proof(im,ps,opts)
+        raw=make_base(im,ps[0],opts)
+        set_lamp(ps[0],0,90,True)
+        uncorrected=stack_proof(im,ps,opts,simulate=True)
+        set_lamp(ps[0],70,90,True)
+        lit=stack_proof(im,ps,opts,simulate=True)
+        self.assertNotEqual(raw.tobytes(),make_base(im,ps[0],opts).tobytes())
+        self.assertNotEqual(uncorrected.tobytes(),lit.tobytes())
+        np.testing.assert_array_equal(uniform,stack_proof(im,ps,opts))
+        self.assertGreater(sum(lit.getpixel((255,0))),sum(lit.getpixel((0,0))))
+        self.assertEqual([p.strength for p in ps],[70,0,0])
+        with tempfile.TemporaryDirectory() as tmp:
+            src=Path(tmp)/'lamp.png'
+            im.save(src)
+            out=export_proofs([src],tmp,ps,opts,lambda _:None,True,False,True)[0]
+            with Image.open(out) as png:np.testing.assert_array_equal(png,lit)
+            dest=Path(tmp)/'lamp.pdf'
+            self.assertEqual(stack_pdf([src],dest,ps,opts),3)
+            import zlib,re
+            data=dest.read_bytes()
+            streams=re.findall(rb'/FlateDecode /Length [0-9]+ >>\nstream\n(.*?)\nendstream',data,re.S)
+            self.assertEqual(len(streams),3)
+            k=np.frombuffer(zlib.decompress(streams[0]),dtype=np.uint8)[3::4]
+            np.testing.assert_array_equal(k,np.asarray(make_base(im,ps[0],opts)).ravel())
+            from stacking import mask_tables
+            for stream,table in zip(streams[1:],mask_tables(ps,opts)):
+                ink=np.frombuffer(zlib.decompress(stream),dtype=np.uint8)[3::4]
+                np.testing.assert_array_equal(ink,np.asarray(table)[k])

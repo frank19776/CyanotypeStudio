@@ -5,13 +5,14 @@ import tempfile
 import os
 import numpy as np
 from PIL import Image,ImageCms,ImageFilter
-from core import pages,softproof,adjust_tones,proof_ramp,plate
+from core import lamp_map,pages,softproof,adjust_tones,proof_ramp,plate
 from stacking import mask_tables
 
 
-def stack_proof(im,profiles,opts,en=False):
+def stack_proof(im,profiles,opts,en=False,simulate=False):
     """Blend measured positive colour ramps according to local mask response."""
     tables=mask_tables(profiles,opts,en)
+    im=adjust_tones(im,*opts.tones)
     if opts.sharpen:
         im=im.filter(ImageFilter.UnsharpMask(radius=1.,percent=35,threshold=3))
     p=profiles[0]
@@ -19,9 +20,13 @@ def stack_proof(im,profiles,opts,en=False):
     # belongs in the uniform-light positive proof.
     import copy
     base=copy.copy(p)
-    base.strength=0
-    base.spatial=False
-    k=plate(im,base,False,opts.intent)
+    simulate=simulate and (p.radial or (p.valid and p.correct))
+    if not simulate:
+        base.strength=0
+        base.spatial=False
+    k=plate(im,base,simulate and opts.mirror,opts.intent)
+    if simulate and opts.mirror:
+        k=k.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
     levels=np.linspace(0,100,256)
     ramps=[]
     for profile in profiles:
@@ -34,25 +39,46 @@ def stack_proof(im,profiles,opts,en=False):
     for table,measured in zip(tables,ramps[1:]):
         weight=response[table]/np.maximum(response,1e-9)
         rgb+=(measured-rgb)*weight[:,None]
-    return Image.fromarray(np.rint(rgb).clip(0,255).astype('uint8')[np.asarray(k)])
+    if not simulate:
+        return Image.fromarray(np.rint(rgb).clip(0,255).astype('uint8')[np.asarray(k)])
+    # Apply the lamp once, after stacking. Invert the predicted print luminance
+    # to recover the corresponding colour on the combined positive ramp.
+    from core import luminance
+    lut=np.rint(rgb).clip(0,255).astype('uint8')
+    y=np.maximum.accumulate(luminance(lut))
+    axis,idx=np.unique(y,return_index=True)
+    if len(axis)<2:return Image.fromarray(lut[np.asarray(k)])
+    field=lamp_map(p,min(im.width,800),min(im.height,800))
+    if opts.mirror:field=field[:,::-1]
+    import cv2 as cv
+    out=Image.new('RGB',im.size)
+    xx=(np.arange(im.width,dtype=np.float32)+.5)*field.shape[1]/im.width-.5
+    for start in range(0,im.height,256):
+        end=min(start+256,im.height)
+        yy=(np.arange(start,end,dtype=np.float32)+.5)*field.shape[0]/im.height-.5
+        local=cv.remap(field,*np.meshgrid(xx,yy),cv.INTER_LINEAR,borderMode=cv.BORDER_REPLICATE)
+        raw=y[np.asarray(k.crop((0,start,im.width,end)))]
+        adjusted=y[-1]*(raw/y[-1])**local
+        out.paste(Image.fromarray(lut[np.rint(np.interp(adjusted,axis,idx)).astype('uint8')]),(0,start))
+    return out
 
 
-def export_proofs(paths,folder,profiles,opts,report,stack=False,en=False):
+def export_proofs(paths,folder,profiles,opts,report,stack=False,en=False,simulate=False):
     icc=ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB')).tobytes()
     made=[]
     for src in paths:
         for i,(im,size) in enumerate(pages(src,opts.dpi,intent=opts.intent),1):
             report(f'{Path(src).name} · {i}')
-            im=adjust_tones(im,*opts.tones)
             if stack:
-                out=stack_proof(im,profiles,opts,en)
+                out=stack_proof(im,profiles,opts,en,simulate)
             else:
+                im=adjust_tones(im,*opts.tones)
                 out=Image.new('RGB',im.size)
                 step=max(1,2000000//im.width)
                 for y in range(0,im.height,step):
                     strip=im.crop((0,y,im.width,min(im.height,y+step)))
                     out.paste(softproof(strip,profiles[0],False,opts.intent),(0,y))
-            tag='Stack' if stack else 'Print'
+            tag=('Stack-Lamp' if simulate else 'Stack') if stack else 'Print'
             base=Path(folder)/(Path(src).stem+f'-Cyanotype-{tag}-{i:03}')
             dest=Path(str(base)+'.png')
             j=1

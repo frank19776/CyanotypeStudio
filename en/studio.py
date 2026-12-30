@@ -14,7 +14,7 @@ GUIDE="""Size & printer reads printer preferences for this session. Set a physic
 
 Brightness and contrast apply to every page before inversion. Use +/− for single steps or Reset to restore both. New originals start at zero. Calibration is unchanged.
 
- Cyanotype Studio 2.1.0 · English (AI-translated)
+ Cyanotype Studio 2.1.1 · English (AI-translated)
 
 English · Windows x64 · [CC BY-SA 3.0](LICENSE)
 
@@ -42,6 +42,7 @@ Choose positive originals. Relative colorimetric maps linear luminance with blac
 if not getattr(sys, 'frozen', False):
     sys.path.append(str(Path(__file__).resolve().parent.parent))
 from stack_ui import Launcher
+from lamp_ui import choose_lamp
 from paper import Paper,pair_pdf
 from paper_ui import edit_layout,sizes_text
 from proofs import export_proofs
@@ -49,7 +50,7 @@ from stacking import StackOptions
 
 class App:
     def __init__(self,r,back=None):
-        self.r=r;r.title('Cyanotype Studio 2.1.0 / English (AI-translated)');r.configure(bg=PALE)
+        self.r=r;r.title('Cyanotype Studio 2.1.1 / English (AI-translated)');r.configure(bg=PALE)
         r.iconbitmap(str(BASE/'blue.ico'))
         width,height=r.winfo_screenwidth()-42,r.winfo_screenheight()-85
         native=r.winfo_fpixels('1i')/96
@@ -345,57 +346,10 @@ class App:
         angle='Auto' if p.turn==-1 else str(p.turn)+'°'
         return f'Lamp {p.strength}% · '+('Centered' if p.radial else 'Measured')+'  ·  '+angle
     def lamp_dialog(self):
-        p=self.profile
-        if p is None:return mb.showinfo('Lamp correction','Open a print chart or profile first.')
-        win=tk.Toplevel(self.r);win.title('Lamp correction / Exposure map');win.transient(self.r);win.grab_set()
-        win.configure(bg='white');win.resizable(False,False)
-        f=tk.Frame(win,bg='white');f.pack(padx=20,pady=12)
-        self.label(f,'Lamp correction',14,NAVY,True).pack(anchor='w')
-        ok=p.valid and p.correct
-        hint='Estimated from 110 gaps. Darker blue adds more blocking ink.' if ok else 'No reliable gap data. Use the centered model.'
-        self.label(f,hint,9).pack(anchor='w',pady=4)
-        opt=tk.Frame(f,bg='white');opt.pack(fill='x')
-        radial=tk.BooleanVar(value=p.radial or not ok)
-        level=tk.IntVar(value=p.strength)
-        dirs={'Auto':-1,'0°':0,'90°':90,'180°':180,'270°':270}
-        turn=tk.StringVar(value=next(k for k,v in dirs.items() if v==p.turn))
-        dim=self.current.size if self.current else (210,148)
-        canvas=tk.Canvas(f,width=460,height=192,bg=PALE,highlightthickness=0)
-        canvas.pack(fill='x',pady=5)
-        message=tk.StringVar();self.label(f,message,9,BLUE,True).pack(anchor='w')
-        suggested=0 if p.warning else suggested_light(p)
-        def redraw(*_):
-            w,h=(246,174) if dim[0]>=dim[1] else (123,174)
-            field=lamp_map(p,w,h,dirs[turn.get()],radial.get())
-            yy,xx=np.unravel_index(field.argmax(),field.shape)
-            scaled=np.clip((field-.70)/.72,0,1)
-            a=np.uint8([211,235,244]+scaled[...,None]*[-206,-191,-150])
-            canvas.img=ImageTk.PhotoImage(Image.fromarray(a))
-            canvas.delete('all');canvas.create_image(138,96,image=canvas.img)
-            for i,(txt,col) in enumerate([('Deep blue','#0a3667'),('Median','#4183b1'),('Pale blue','#bfddee')]):
-                y=48+46*i
-                canvas.create_rectangle(296,y-9,316,y+9,outline='',fill=col)
-                canvas.create_text(331,y,text=txt,anchor='w',fill=NAVY,font=(FONT,10))
-            note='Leave off or test manually' if not suggested else f'Suggested trial {suggested}%'
-            message.set(f'Strength {level.get()}% / '+note)
-        for value,label in [(False,'Measured'),(True,'Centered')]:
-            tk.Radiobutton(opt,text=label,variable=radial,value=value,bg='white',command=redraw,state='normal' if (ok or value) else 'disabled').pack(side='left')
-        angle=ttk.Combobox(opt,width=6,textvariable=turn,values=list(dirs),state='readonly')
-        angle.pack(side='right');angle.bind('<<ComboboxSelected>>',redraw)
-        self.label(opt,'Rotation',9).pack(side='right',padx=5)
-        tk.Scale(f,from_=0,to=100,resolution=5,variable=level,orient='horizontal',showvalue=False,command=redraw,bg='white',activebackground=BLUE,troughcolor='#c4dfef',highlightthickness=0).pack(fill='x',pady=6)
-        self.label(f,'Auto uses 0° landscape and 90° clockwise portrait. Match size and position.',9).pack(anchor='w')
-        self.label(f,'Replaces zone mapping. Glare and coating affect estimates.',9).pack(anchor='w',pady=(2,8))
-        def apply():
-            p.spatial=False
-            set_lamp(p,level.get(),dirs[turn.get()],radial.get())
-            win.destroy()
+        def done():
             if self.current and self.points is None and self.mode!='plate':self.mode='light'
             self.update_profile();self.status.set(self.lamp_text()+' / Save profile to retain settings.')
-        def choose(n):
-            level.set(n);redraw()
-        self.row(f,[('Disable',lambda:choose(0),''),('Estimate',lambda:(radial.set(not ok),choose(suggested)),''),('Cancel',win.destroy,''),('Apply',apply,'blue')])
-        redraw()
+        return choose_lamp(self,self.profile,done)
     def update_profile(self):
         p=self.profile
         if self.record_index>=0:
@@ -737,6 +691,18 @@ def verify():
         sw.paper=Paper('A4',mode='fit',pairing='pair')
         sw.select(4)
         assert sw.img.size==im.size
+        r.update()
+        sw.step_tone(sw.tones[0],12)
+        sw.step_tone(sw.tones[1],-9)
+        sw.refresh()
+        assert sw.opts().tones==(12,-9)
+        sw.reset_tones()
+        set_lamp(ps[0],45,-1,True)
+        sw.select(5)
+        assert sw.img.size==im.size
+        dlg=sw.lamp_dialog()
+        r.update()
+        dlg.destroy()
         assert stack_pdf([out],result,ps,StackOptions(output=sw.paper,dpi=150))==2
         png=export_proofs([source],tmp,ps,StackOptions(),lambda msg:None,True)[0]
         with Image.open(png) as check:
@@ -748,5 +714,5 @@ if __name__=='__main__':
         try:verify()
         except Exception:
             Path('verification.txt').write_text(traceback.format_exc(),encoding='utf8');sys.exit(1)
-        Path('verification.txt').write_text('PASS: two-up PDF and full-size proof PNG, stack UI and PDF, tones, sample editing, undo, independent records and saves, lamp settings, proof, perceptual and relative intent switching, GUI, detection, calibration, mix, PDF and TIFF',encoding='utf8')
+        Path('verification.txt').write_text('PASS: stack lamp and tones, two-up PDF and full-size proof PNG, stack UI and PDF, tones, sample editing, undo, independent records and saves, lamp settings, proof, perceptual and relative intent switching, GUI, detection, calibration, mix, PDF and TIFF',encoding='utf8')
     else:start()

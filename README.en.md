@@ -1,8 +1,14 @@
-# Cyanotype Studio 2.1.0 · English (AI-translated)
+# Cyanotype Studio 2.1.1 · English (AI-translated)
 
 [中文](README.md) · Windows x64 · [CC BY-SA 3.0](LICENSE)
 
 Create digital negatives using a cyanotype you exposed yourself. Unzip the English Windows package and run CyanotypeStudio-EN.exe. This portable build is unsigned. Processing stays local. The original Chinese chart labels and geometry are retained for recognition.
+
+## 2.1.1 Fix · Film stacking controls (AI-translated)
+
+Compare measured points and fitted density curves for all layers below the preview. Hover over a K value to read each density against the brightest measured K100. Adjust brightness and contrast once before generating the base and masks. Selecting new originals resets both controls.
+
+Lamp correction uses the one-film exposure map once for the entire stack. Choose measured or centered, strength and rotation. Proof shows the uniform light target. Select Lamp proof to preview and export a PNG with estimated residual unevenness. Other views export the uniform estimate.
 
 ## 2.1 · Size & printer and positive proofs
 
