@@ -1,8 +1,16 @@
-# Cyanotype Studio 2.0.0 · English (AI-translated)
+# Cyanotype Studio 2.1.0 · English (AI-translated)
 
 [中文](README.md) · Windows x64 · [CC BY-SA 3.0](LICENSE)
 
 Create digital negatives using a cyanotype you exposed yourself. Unzip the English Windows package and run CyanotypeStudio-EN.exe. This portable build is unsigned. Processing stays local. The original Chinese chart labels and geometry are retained for recognition.
+
+## 2.1 · Size & printer and positive proofs
+
+After selecting originals, open **Size & printer**. Read a Windows printer or open its printing preferences to import the sheet, orientation and hardware margins. These are session settings. No print jobs are sent or system defaults changed. Match the paper and orientation when printing, and use 100% scale.
+
+- Specify physical width, height or percentage. Aspect ratio is locked. Fit may enlarge an image, while Shrink only preserves smaller originals. The first page is diagrammed and each page is sized independently. The image can turn 90° to fit.
+- Choose A4 two-up for two 210 × 148.5 mm panels per sheet. Printable image size excludes margins and registration space. Standard mode can repeat one original twice or place consecutive pages. Stacked film pages flow in order. Cut along the dashed line and group by page number. An odd last slot remains blank. Disable further driver imposition. Two-up requires PDF. TIFF records image size using resolution metadata without a paper canvas.
+- Proof PNG applies the calibration colour lookup table to each full-resolution positive original. Standard mode uses the uniform print estimate with tone adjustments. Film stacking estimates colour from measured ramps and local masks. No mirroring, registration marks, scaling to sheet or imposition is applied. Images keep source pixels, PDF pages render at the selected dpi. Proofs are sRGB estimates.
 
 ## Film stacking · 2.0 (AI-translated)
 
@@ -16,7 +24,7 @@ Select positive originals. The base retains the single-film curve and lamp setti
 
 K0 estimates the clear-carrier shift. The measured equal-ink curves and K100 gain guide the local masks. The first mask is used before the second. Unequal ink coverage is interpolated and needs a test print. Ink saturation, scattering and paper limit actual whiteness.
 
-The output PDF groups each page as BASE, MASK 1 and optionally MASK 2. A4 fit reserves 15 mm margins without enlarging. Actual size adds at least 15 mm on every side and may need larger media. Print single-sided at 100% with inversion and auto enhancements disabled. Check the 20 mm scale on each film. Place BASE closest to paper. Match triangles and diagonal crosses, then check concentric rings at the other corners. Offset bars identify each layer. Tape one edge and shield the marks during exposure.
+The output PDF groups each page as BASE, MASK 1 and optionally MASK 2. A4 fit reserves 15 mm margins without enlarging. Match image with Actual size adds at least 15 mm on every side and may need larger media. Print single-sided at 100% with inversion and auto enhancements disabled. Check the 20 mm scale on each film. Place BASE closest to paper. Match triangles and diagonal crosses, then check concentric rings at the other corners. Offset bars identify each layer. Tape one edge and shield the marks during exposure.
 
 ## Separate A5 CMYK chart
 

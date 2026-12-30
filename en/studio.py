@@ -10,11 +10,11 @@ import sys,threading,queue,traceback
 NAVY='#102f4c'; BLUE='#1467af'; PALE='#ecf2f7'; MUTED='#48627a';GREEN='#007564'; FONT='Segoe UI'
 TYPES=[('Scans and documents','*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.pdf'),('All files','*.*')]
 INTENTS={'Relative colorimetric':RELATIVE,'Perceptual':PERCEPTUAL}
-GUIDE="""Select a 101-step K profile, then Add A5 CMYK. Open a cropped print of the A5 CMYK chart. Verify the dots, combine, then use the trial mix or print a mixed chart. Save the new profile. The original K profile remains available.
+GUIDE="""Size & printer reads printer preferences for this session. Set a physical width, height, scale or choose Fit. Choose A4 two-up for sequential originals or duplicate pairs. Print the PDF at 100%. Proof PNG saves the positive calibrated image without film marks, one PNG per page.\n\nSelect a 101-step K profile, then Add A5 CMYK. Open a cropped print of the A5 CMYK chart. Verify the dots, combine, then use the trial mix or print a mixed chart. Save the new profile. The original K profile remains available.
 
 Brightness and contrast apply to every page before inversion. Use +/− for single steps or Reset to restore both. New originals start at zero. Calibration is unchanged.
 
- Cyanotype Studio 2.0.0 · English (AI-translated)
+ Cyanotype Studio 2.1.0 · English (AI-translated)
 
 English · Windows x64 · [CC BY-SA 3.0](LICENSE)
 
@@ -42,10 +42,14 @@ Choose positive originals. Relative colorimetric maps linear luminance with blac
 if not getattr(sys, 'frozen', False):
     sys.path.append(str(Path(__file__).resolve().parent.parent))
 from stack_ui import Launcher
+from paper import Paper,pair_pdf
+from paper_ui import edit_layout,sizes_text
+from proofs import export_proofs
+from stacking import StackOptions
 
 class App:
     def __init__(self,r,back=None):
-        self.r=r;r.title('Cyanotype Studio 2.0.0 / English (AI-translated)');r.configure(bg=PALE)
+        self.r=r;r.title('Cyanotype Studio 2.1.0 / English (AI-translated)');r.configure(bg=PALE)
         r.iconbitmap(str(BASE/'blue.ico'))
         width,height=r.winfo_screenwidth()-42,r.winfo_screenheight()-85
         native=r.winfo_fpixels('1i')/96
@@ -57,6 +61,8 @@ class App:
         r.minsize(min(width,px(1030)),min(height,px(645)))
         ttk.Style(r).configure('Treeview',rowheight=px(24))
         r.option_add('*Font',(FONT,10));r.option_add('*Button.Cursor','hand2')
+        self.en=True
+        self.paper=Paper(en=self.en)
         self.records=[];self.record_index=-1
         self.q=queue.Queue();self.busy=False;self.profile=None;self.scan=None;self.xy=None;self.files=[];self.pic=None;self.points=None;self.current=None;self.buttons=[]
         self.intent_name=tk.StringVar(value='Relative colorimetric');self.intent=RELATIVE;self.previews={}
@@ -103,6 +109,7 @@ class App:
         self.label(opts,'Resolution',9).pack(side='left')
         ttk.Combobox(opts,values=['150','300','450','600'],width=5,textvariable=self.dpi,state='readonly').pack(side='left',padx=6)
         self.label(opts,'dpi',9).pack(side='left')
+        self.row(side,[('Size & printer',self.page_setup,''),('Proof PNG',self.proof_png,'')])
         tk.Checkbutton(side,text='Mirror horizontally for contact printing',variable=self.mirror,bg='white',fg=NAVY,activebackground='white',command=self.refresh).pack(anchor='w')
         row=tk.Frame(side,bg='white');row.pack(fill='x',pady=(1,5))
         self.label(row,'Intent',9,MUTED).pack(side='left',padx=(0,8))
@@ -594,6 +601,33 @@ class App:
                 x=self.x+x*scale;y=self.y+y*scale
                 c.create_oval(x-3,y-3,x+3,y+3,outline='#ffcb58',width=2)
                 self.draw_mark(x,y,'CMYK'[j//21],100-j%21*5)
+    def page_setup(self):
+        if self.busy:return
+        if not self.files:return self.add()
+        g=pages(self.files[0],int(self.dpi.get()),preview=64,intent=self.intent)
+        try:size=next(g)[1]
+        finally:g.close()
+        result=edit_layout(self.r,size,self.paper,False,self.en,self.fmt.get()=='TIFF')
+        if result:
+            self.paper=result
+            self.status.set(sizes_text(result.plan(size),self.en))
+
+    def proof_png(self):
+        if self.busy:return
+        if self.profile is None or self.points is not None:
+            return mb.showinfo('PNG','Load a calibration first.' if self.en else '请先完成校准。',parent=self.r)
+        if not self.files:return self.add()
+        folder=fd.askdirectory(parent=self.r,title='Save positive proofs' if self.en else '选择蓝晒正像保存目录')
+        if not folder:return
+        opts=StackOptions(intent=self.intent,dpi=int(self.dpi.get()),tones=self.tone_values())
+        profile=self.profile
+        def done(files):
+            self.switch('proof')
+            self.status.set(f'{len(files)} PNG  ·  {folder}')
+            mb.showinfo('PNG',self.status.get(),parent=self.r)
+        self.run('Exporting PNG…' if self.en else '正在导出蓝晒正像…',
+                 lambda:export_proofs(self.files,folder,[profile],opts,lambda msg:self.q.put(('progress',msg))),done)
+
     def output(self):
         if not self.profile or self.points is not None:return mb.showinfo('Profile required','Finish alignment or load a profile.')
         if not self.files:return self.add()
@@ -604,10 +638,21 @@ class App:
         intent=self.intent
         tones=self.tone_values()
         args=(folder,self.profile,int(self.dpi.get()),self.mirror.get(),'.pdf' if self.fmt.get()=='PDF' else '.tif')
+        paper=self.paper
+        if paper.pairing!='single' and args[-1]=='.tif':
+            return mb.showinfo('PDF','Select PDF for two-up printing.' if self.en else '双联拼版请切换到 PDF 格式。')
         def work():
+            if paper.pairing!='single':
+                dest=Path(folder)/(Path(self.files[0]).stem+'-A4-2up.pdf')
+                n=1
+                while dest.exists():
+                    n+=1
+                    dest=Path(folder)/(Path(self.files[0]).stem+f'-A4-2up-{n}.pdf')
+                paths=pair_pdf(self.files,dest,args[1],args[2],args[3],intent,tones,paper,lambda msg:self.q.put(('progress',msg)))
+                return paths,[]
             made=[];errors=[]
             for src in self.files:
-                try:made+=export(src,*args,lambda s:self.q.put(('progress','Exporting / '+s)),intent=intent,tones=tones)
+                try:made+=export(src,*args,lambda s:self.q.put(('progress','Exporting / '+s)),intent=intent,tones=tones,paper=paper)
                 except Exception as e:errors.append(Path(src).name+'   '+str(e))
             return made,errors
         def done(result):
@@ -689,6 +734,13 @@ def verify():
         result=Path(tmp)/'stack.pdf'
         assert stack_pdf([out],result,ps,StackOptions(dpi=150))==3
         assert first(result,500).width==500
+        sw.paper=Paper('A4',mode='fit',pairing='pair')
+        sw.select(4)
+        assert sw.img.size==im.size
+        assert stack_pdf([out],result,ps,StackOptions(output=sw.paper,dpi=150))==2
+        png=export_proofs([source],tmp,ps,StackOptions(),lambda msg:None,True)[0]
+        with Image.open(png) as check:
+            assert check.mode=='RGB' and check.size==im.size
     r.destroy()
 if __name__=='__main__':
     enable_native_dpi()
@@ -696,5 +748,5 @@ if __name__=='__main__':
         try:verify()
         except Exception:
             Path('verification.txt').write_text(traceback.format_exc(),encoding='utf8');sys.exit(1)
-        Path('verification.txt').write_text('PASS: stack UI and PDF, tones, sample editing, undo, independent records and saves, lamp settings, proof, perceptual and relative intent switching, GUI, detection, calibration, mix, PDF and TIFF',encoding='utf8')
+        Path('verification.txt').write_text('PASS: two-up PDF and full-size proof PNG, stack UI and PDF, tones, sample editing, undo, independent records and saves, lamp settings, proof, perceptual and relative intent switching, GUI, detection, calibration, mix, PDF and TIFF',encoding='utf8')
     else:start()

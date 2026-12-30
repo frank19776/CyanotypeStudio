@@ -22,6 +22,7 @@ class StackOptions:
     dpi: int = 300
     paper: str = 'A4'
     tones: tuple = (0, 0)
+    output: object = None
 
 
 def validate(profiles, en=False):
@@ -133,6 +134,9 @@ def stack_pdf(sources,destination,profiles,opts,report=lambda msg:None,en=False)
     try:
         with tmp:
             writer=Writer(tmp)
+            if opts.output:
+                from paper import Imposer
+                job=Imposer(writer,opts.output,True)
             for src in sources:
                 for im,size in pages(src,opts.dpi,intent=opts.intent):
                     count+=1
@@ -141,9 +145,11 @@ def stack_pdf(sources,destination,profiles,opts,report=lambda msg:None,en=False)
                     for j,table in enumerate([None]+tables,1):
                         report(f'{Path(src).name}    ·    P{count:03d}    ·    {j}/{len(profiles)}')
                         film=base if table is None else base.point(table)
-                        writer.page(film,sheet,rect,marks(sheet,count,j,len(profiles)))
+                        if opts.output:job.add(film,size,count,j,len(profiles))
+                        else:writer.page(film,sheet,rect,marks(sheet,count,j,len(profiles)))
+            if opts.output:job.flush()
             writer.finish()
         os.replace(tmp.name,dest)
-        return count*len(profiles)
+        return len(writer.ids)
     finally:
         Path(tmp.name).unlink(missing_ok=True)

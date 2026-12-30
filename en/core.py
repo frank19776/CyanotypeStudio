@@ -494,19 +494,30 @@ class Writer:
     def obj(self,i,data):
         self.off[i]=self.f.tell();self.f.write(('%d 0 obj\n'%i).encode()+data+b'\nendobj\n')
     def page(self,k,size,rect=None,overlay=b""):
-        w,h=size;i=3+len(self.ids)*3
+        x,y,iw,ih=rect if rect is not None else (0,0,*size)
+        self.composite(size,[(k,(iw,0,0,ih,x,y),overlay)])
+
+    def composite(self,size,items):
+        w,h=size
+        i=3+len(self.off)
         self.ids.append(i)
-        font='/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>' if overlay else ''
-        x,y,iw,ih=rect if rect is not None else (0,0,w,h)
-        self.obj(i,f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w:.5f} {h:.5f}] /Resources << {font} /XObject << /K {i+2} 0 R >> >> /Contents {i+1} 0 R >>'.encode())
-        cmd=f'q {iw:.5f} 0 0 {ih:.5f} {x:.5f} {y:.5f} cm /K Do Q\n'.encode()+overlay
+        font='/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>' if any(r[2] for r in items) else ''
+        refs=' '.join(f'/K{n} {i+2+n} 0 R' for n in range(len(items)))
+        self.obj(i,f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w:.5f} {h:.5f}] /Resources << {font} /XObject << {refs} >> >> /Contents {i+1} 0 R >>'.encode())
+        cmd=bytearray()
+        for n,(k,matrix,overlay) in enumerate(items):
+            coords=' '.join(f'{v:.6f}' for v in matrix)
+            cmd.extend(f'q {coords} cm /K{n} Do Q\n'.encode()+overlay)
+            self.image_object(i+2+n,k)
         self.obj(i+1,f'<< /Length {len(cmd)} >>\nstream\n'.encode()+cmd+b'\nendstream')
+
+    def image_object(self,obj_id,k):
         comp=zlib.compressobj(4)
         data=bytearray()
         for y in range(0,k.height,256):
             data.extend(comp.compress(cmyk(k.crop((0,y,k.width,min(k.height,y+256)))).tobytes()))
         data.extend(comp.flush())
-        self.obj(i+2,f'<< /Type /XObject /Subtype /Image /Width {k.width} /Height {k.height} /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Interpolate false /Filter /FlateDecode /Length {len(data)} >>\nstream\n'.encode()+data+b'\nendstream')
+        self.obj(obj_id,f'<< /Type /XObject /Subtype /Image /Width {k.width} /Height {k.height} /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Interpolate false /Filter /FlateDecode /Length {len(data)} >>\nstream\n'.encode()+data+b'\nendstream')
     def finish(self):
         if not self.ids: raise ValueError('No pages to export.')
         self.obj(1,b'<< /Type /Catalog /Pages 2 0 R >>')
@@ -524,7 +535,7 @@ def adjust_tones(im, brightness=0, contrast=0):
     values = (values - 127.5) * gain + 127.5 + brightness * 1.275
     return im.point(np.rint(values).clip(0, 255).astype(int).tolist() * 3)
 
-def export(src,folder,pr,dpi,mirror,fmt,report,intent=RELATIVE,tones=(0,0)):
+def export(src,folder,pr,dpi,mirror,fmt,report,intent=RELATIVE,tones=(0,0),paper=None):
     folder=Path(folder)
     made=[]
     def target(postfix):
@@ -539,16 +550,24 @@ def export(src,folder,pr,dpi,mirror,fmt,report,intent=RELATIVE,tones=(0,0)):
         if fmt=='.pdf':
             tmp=tempfile.NamedTemporaryFile(dir=folder,delete=False,suffix='.part')
             writer=Writer(tmp)
+        if paper and fmt=='.pdf':
+            from paper import Imposer
+            job=Imposer(writer,paper)
         for i,(im,size) in enumerate(pages(src,dpi,intent=intent),1):
             report(f'{Path(src).name}   ·   Page {i}')
             k=pr.color(plate(adjust_tones(im,*tones),pr,mirror,intent))
-            if fmt=='.pdf':writer.page(k,size)
+            if fmt=='.pdf':
+                if paper:job.add(k,size)
+                else:writer.page(k,size)
             else:
+                if paper:
+                    size=tuple(mm*72/25.4 for mm in paper.plan(size).image)
                 path=target(f'-{i:03}')
                 tmp=tempfile.NamedTemporaryFile(dir=folder,delete=False,suffix='.part')
                 cmyk(k).save(tmp,format='TIFF',compression='tiff_lzw',dpi=(k.width*72/size[0],k.height*72/size[1]))
                 tmp.close();os.rename(tmp.name,path);made.append(path)
         if fmt=='.pdf':
+            if paper:job.flush()
             writer.finish();tmp.close();path=target('')
             os.rename(tmp.name,path);made.append(path)
         return made

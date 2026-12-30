@@ -10,6 +10,9 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageTk, ImageOps
 from core import BASE, RELATIVE, PERCEPTUAL, pages
 from profiles import collect
+from paper import Paper
+from paper_ui import edit_layout,sizes_text
+from proofs import export_proofs,stack_proof
 from stacking import StackOptions, validate, make_base, mask_tables, stack_pdf, layout, MM
 
 NAVY='#102f4c'
@@ -29,7 +32,7 @@ class Style:
                              (r.winfo_screenwidth()-36)/1040))
         r.configure(bg=PALE)
         r.iconbitmap(str(BASE/'blue.ico'))
-        r.title('Cyanotype Studio 2.0.0 · English (AI-translated)' if en else '蓝晒制版 2.0.0  /  Cyanotype Studio')
+        r.title('Cyanotype Studio 2.1.0 · English (AI-translated)' if en else '蓝晒制版 2.1.0  /  Cyanotype Studio')
 
     def px(self,n):
         return round(self.scale*n)
@@ -57,7 +60,7 @@ class Launcher(Style):
         t=self.tr
         top=tk.Frame(r,bg=NAVY)
         top.pack(fill='x')
-        self.label(top,'CYANOTYPE STUDIO    /    2.0',10,'#9cd9ed',True).pack(anchor='w',padx=28,pady=(22,0))
+        self.label(top,'CYANOTYPE STUDIO    /    2.1',10,'#9cd9ed',True).pack(anchor='w',padx=28,pady=(22,0))
         self.label(top,t('选择制版模式','Choose a workspace'),21,WHITE,True).pack(anchor='w',padx=28,pady=(4,20))
         cards=tk.Frame(r,bg=PALE)
         cards.pack(padx=18,pady=(18,10))
@@ -130,14 +133,14 @@ class StackWindow(Style):
         self.mirror=tk.BooleanVar()
         self.sharp=tk.BooleanVar()
         self.perceptual=tk.BooleanVar()
-        self.actual=tk.BooleanVar()
+        self.paper=Paper('auto',mode='shrink',en=en)
         self.dpi=tk.StringVar(value='300')
         self.dpi.trace_add('write',lambda *_:self.change_options())
         head=tk.Frame(r,bg=NAVY)
         head.pack(fill='x')
         self.button(head,t('‹  切换模式','‹  Modes'),back,'#294e6b').pack(side='left',padx=14,pady=12)
         self.label(head,t('叠片模式','Film stacking'),15,WHITE,True).pack(side='left')
-        self.label(head,'  /  2.0   K',10,'#aed8e6').pack(side='left')
+        self.label(head,'  /  2.1   K',10,'#aed8e6').pack(side='left')
         self.button(head,t('校准与套准说明','Calibration & alignment'),self.help,'#294e6b').pack(side='right',padx=14)
         self.label(r,self.status,9,TEXT).pack(side='bottom',fill='x',padx=16,pady=(0,8))
         body=tk.Frame(r,bg=PALE)
@@ -176,7 +179,7 @@ class StackWindow(Style):
         flags=tk.Frame(side,bg=WHITE)
         flags.pack(fill='x',pady=3)
         for j,(label,v) in enumerate([(t('轻微锐化','Light sharpening'),self.sharp),(t('水平镜像','Mirror'),self.mirror),
-                                      (t('可感知意图','Perceptual'),self.perceptual),(t('原尺寸＋外框','Actual size + border'),self.actual)]):
+                                      (t('可感知意图','Perceptual'),self.perceptual)]):
             tk.Checkbutton(flags,text=label,variable=v,bg=WHITE,activebackground=WHITE,fg=NAVY,
                            font=(self.font,-s(13)),command=self.change_options).grid(row=j//2,column=j%2,sticky='w',padx=(0,10),pady=2)
         row=tk.Frame(side,bg=WHITE)
@@ -184,6 +187,10 @@ class StackWindow(Style):
         self.label(row,t('PDF 分辨率','PDF resolution'),9).pack(side='left')
         ttk.Combobox(row,state='readonly',values=['150','300','450','600'],textvariable=self.dpi,width=6).pack(side='left',padx=6)
         self.label(row,'dpi',9,TEXT).pack(side='left')
+        tools=tk.Frame(side,bg=WHITE)
+        tools.pack(fill='x',pady=(6,0))
+        self.button(tools,t('尺寸与打印机','Size & printer'),self.page_setup).pack(side='left',expand=True,fill='x',padx=(0,4))
+        self.button(tools,t('导出蓝晒 PNG','Proof PNG'),self.proof_png).pack(side='left',expand=True,fill='x')
         self.dim=tk.StringVar()
         self.label(side,self.dim,9,TEAL,True,wraplength=s(365)).pack(fill='x',pady=(7,0))
         self.info=tk.StringVar()
@@ -193,7 +200,7 @@ class StackWindow(Style):
         nav=tk.Frame(preview,bg=WHITE)
         nav.pack(fill='x',padx=10,pady=10)
         self.tabs=[]
-        for i,title in enumerate([t('原稿','Original'),t('主片','Base'),t('补偿片 1','Mask 1'),t('补偿片 2','Mask 2')]):
+        for i,title in enumerate([t('原稿','Original'),t('主片','Base'),t('补偿片 1','Mask 1'),t('补偿片 2','Mask 2'),t('蓝晒估样','Proof')]):
             b=self.button(nav,title,lambda j=i:self.select(j))
             b.pack(side='left',padx=2)
             self.tabs.append(b)
@@ -210,12 +217,12 @@ class StackWindow(Style):
             '1. 用同一设置打印两张或三张完全相同的 101 档 K 靶。分别用单片、双片、三片对齐实晒。每次保持灯距、曝光、纸张和冲洗一致。\n\n'
             '2. 锁定扫描亮度或手机曝光与白平衡。依次导入实晒图片或常规模式保存的纯 K 校准。核对 K100、K0 和纸白读数。\n\n'
             '3. 主片为正常负片。补偿片仅在主片 K 超过起点时加墨，白色区域不喷墨。补偿量由实测关系插值估算，先做小样。\n\n'
-            '4. 默认适配 A4，不放大小图。原尺寸选项增加每边至少 15 mm 外框，可能需要大纸。单面按 100% 打印，关闭驱动反相、缩放和自动增强。\n\n'
+            '4. 「尺寸与打印机」可读取纸张和边距。A4 双联先印主片和补偿片 1，再沿虚线裁切。随图像尺寸选项保留至少 15 mm 套准区。单面按 100% 打印，关闭驱动反相、缩放和自动增强。\n\n'
             '5. 让主片靠近纸面，所有三角同向。透光对准左上和右下十字，再核对另两角圆环同心。固定一边，遮住图外标记再曝光。',
             'Use the first two pages or all three pages of targets/Stack-K101-A4.pdf.\n\n'
             'Print identical 101-step K charts. Expose one, two and optionally three registered copies separately. Use the same exposure, paper, processing and locked camera or scanner settings.\n\n'
             'Load the print images or saved K profiles. Check K100, K0 and the white readings. Only the base receives the full negative. Masks add ink above Start K. White stays ink-free. Estimated unequal ink levels need a test print.\n\n'
-            'A4 fits without enlarging. Actual size adds at least 15 mm on each edge. Print single-sided at 100% with no inversion or enhancement.\n\n'
+            'Size & printer reads paper and margins. A4 two-up pairs the base and first mask. Cut along the dashed line. Match image adds at least 15 mm per edge. Print single-sided at 100% with no inversion or enhancement.\n\n'
             'Place the base closest to paper. Match triangles and diagonal crosses, check concentric rings on the other corners and tape one edge. Mask the marks during exposure.'),parent=self.r)
 
     def run(self,fn,done):
@@ -299,7 +306,7 @@ class StackWindow(Style):
     def opts(self):
         return StackOptions(self.knee.get(),self.strength.get(),self.sharp.get(),self.mirror.get(),
                             PERCEPTUAL if self.perceptual.get() else RELATIVE,int(self.dpi.get()),
-                            'actual' if self.actual.get() else 'A4')
+                            output=self.paper)
 
     def add(self):
         if self.busy:return
@@ -354,13 +361,12 @@ class StackWindow(Style):
             self.info.set(str(e))
         for j,b in enumerate(self.tabs):
             b.config(bg=BLUE if j==self.view else '#e6f0fa',fg=WHITE if j==self.view else NAVY,
-                     state='normal' if j==0 or (j==1 and profiles[0]) or (valid and j<=len(profiles)) else 'disabled')
+                     state='normal' if j==0 or (j==1 and profiles[0]) or (valid and (j==4 or j<=len(profiles))) else 'disabled')
         opts=self.opts()
         if self.size:
-            sheet,rect=layout(self.size,opts.paper)
-            self.dim.set(t('纸张','Sheet')+f' {sheet[0]/MM:.1f} × {sheet[1]/MM:.1f} mm   ·   '+
-                         t('图像','Image')+f' {rect[2]/MM:.1f} × {rect[3]/MM:.1f} mm')
-        else:self.dim.set(t('默认 A4 等比缩小，四边预留 15 mm。','A4 fit · 15 mm margins') if not self.actual.get() else t('保留原尺寸，向外增加套准区。','Actual size plus margins'))
+            try:self.dim.set(sizes_text(self.paper.plan(self.size,True),self.en))
+            except ValueError as exc:self.dim.set(str(exc))
+        else:self.dim.set(t('默认 A4，支持两张 A5 拼版。','A4 default · two-up available'))
         self.img=None
         if self.view<0:
             rec=self.records[-self.view-1]
@@ -378,6 +384,9 @@ class StackWindow(Style):
         elif self.view==0:
             self.img=self.current
             self.caption.set(t('第一份原稿 · 第 1 页','First original · Page 1'))
+        elif self.view==4 and valid:
+            self.img=stack_proof(self.current,profiles,opts,self.en)
+            self.caption.set(t('按实测曲线估算的蓝晒正像，不含纸边与套准标记。','Estimated positive without paper borders or registration marks.'))
         elif profiles[0] and (self.view==1 or (valid and self.view<=len(profiles))):
             film=make_base(self.current,profiles[0],opts)
             if self.view>1:film=film.point(mask_tables(profiles,opts,self.en)[self.view-2])
@@ -404,6 +413,30 @@ class StackWindow(Style):
         ratio=min((w-16)/self.img.width,(h-16)/self.img.height)
         self.photo=ImageTk.PhotoImage(self.img.resize((max(1,round(self.img.width*ratio)),max(1,round(self.img.height*ratio))),Image.Resampling.LANCZOS))
         c.create_image(w/2,h/2,image=self.photo)
+
+    def page_setup(self):
+        if self.busy:return
+        if not self.size:return self.add()
+        result=edit_layout(self.r,self.size,self.paper,True,self.en)
+        if result:
+            self.paper=result
+            self.refresh()
+
+    def proof_png(self):
+        if self.busy:return
+        ps=self.profiles()
+        try:validate(ps,self.en)
+        except ValueError as exc:
+            return mb.showwarning('PNG',str(exc),parent=self.r)
+        if not self.sources:return self.add()
+        folder=fd.askdirectory(parent=self.r,title=self.tr('选择蓝晒正像保存目录','Save positive proofs'))
+        if not folder:return
+        opts=self.opts()
+        def done(files):
+            self.select(4)
+            self.status.set(f'{len(files)} PNG  ·  {folder}')
+            mb.showinfo('PNG',self.status.get(),parent=self.r)
+        self.run(lambda report:export_proofs(self.sources,folder,ps,opts,report,True,self.en),done)
 
     def export(self):
         if self.busy:return
