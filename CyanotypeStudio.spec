@@ -1,4 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
+from PyInstaller.utils.hooks.tcl_tk import tcltk_info
+
+if not tcltk_info.available:
+    raise SystemExit('Tcl/Tk unavailable. Check TCL_LIBRARY and TK_LIBRARY before building.')
 
 
 a = Analysis(
@@ -14,6 +18,11 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+if 'tkinter' not in {entry[0] for entry in a.pure}:
+    raise SystemExit('Missing tkinter in the application archive.')
+resources={entry[0].replace('\\','/') for entry in a.datas}
+if not {'_tcl_data/init.tcl','_tk_data/tk.tcl'} <= resources:
+    raise SystemExit('Missing Tcl/Tk data files.')
 pyz = PYZ(a.pure)
 
 exe = EXE(

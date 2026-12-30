@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: CC-BY-SA-3.0
 """K-only local stacking from one-, two- and three-film cyanotype wedges."""
 from pathlib import Path
+from copy import copy
 from dataclasses import dataclass
 import os
 import tempfile
 
 import numpy as np
-from PIL import ImageFilter
+from PIL import Image, ImageFilter
 from core import Writer, plate, pages, adjust_tones, RELATIVE
 
 MM = 72 / 25.4
@@ -23,6 +24,7 @@ class StackOptions:
     paper: str = 'A4'
     tones: tuple = (0, 0)
     output: object = None
+    max_density: int | None = None
 
 
 def validate(profiles, en=False):
@@ -36,6 +38,79 @@ def validate(profiles, en=False):
                               if en else f'第 {i+1} 层未测到 K100 提白增益。请检查顺序、曝光和扫描设置，或移除可选第三层。'))
 
 
+@dataclass
+class StackCurve:
+    axis: np.ndarray
+    light: np.ndarray
+    inks: np.ndarray
+    profile: object
+
+    def separate(self, index, layer):
+        return Image.fromarray(self.inks[layer][np.asarray(index)])
+
+
+def combined_curve(profiles, limit, en=False, knee=70):
+    """One inverse curve, with the full stack assigned to equivalent K=limit.
+
+    The first span follows the single-film wedge to Start K. Each later
+    span brings in one mask, ending on a measured equal-ink stack. In a
+    three-film job the second film catches up halfway from Start K to K100.
+    The unmeasured mixed-ink response is estimated in log Y, anchored at
+    both measured joins. The cap changes the equivalent-K calibration, never
+    the available white or the number of films.
+    """
+    validate(profiles,en)
+    if not isinstance(limit,(int,np.integer)) or not 100 <= limit <= 200:
+        raise ValueError('Use 100–200%.' if en else '等效密度上限应在 100%～200% 之间。')
+    if not isinstance(knee,(int,np.integer)) or not 0 <= knee < 100:
+        raise ValueError('Invalid Start K' if en else '起始 K 应在 0%～99% 之间。')
+    n=len(profiles)
+    # Full-ink anchors on the common scale, e.g. 100, 125, 150.
+    scale=np.linspace(1,limit/100,n)
+    seams=np.linspace(knee,100,n)
+    stops=seams*scale
+    grid=np.arange(101)
+    targets=np.array([np.interp(k,grid,q.fit) for k,q in zip(seams,profiles)])
+    if n==3 and not targets[0]<targets[1]<targets[2]:
+        # Crossing wedges cannot support a local reversal in the inverse.
+        targets[1]=np.exp(np.mean(np.log(np.maximum(targets[[0,2]],1e-7))))
+    p=copy(profiles[0])
+    p.white=profiles[-1].white
+    axis=np.linspace(0,knee,round(knee*2.55)+1)
+    light=np.interp(axis,grid,p.fit)
+    inks=np.zeros((n,len(axis)))
+    inks[0]=axis
+    for j in range(1,n):
+        # Sample each span before quantizing individual films. Earlier
+        # layers rise together and the incoming layer starts clear.
+        t=np.linspace(0,1,256)
+        x=stops[j-1]+(stops[j]-stops[j-1])*t
+        layer=np.zeros((n,len(t)))
+        layer[:j]=seams[j-1]+(seams[j]-seams[j-1])*t
+        layer[j]=seams[j]*t
+        response=np.log(np.maximum(np.interp(x/scale[j],grid,profiles[j].fit),1e-7))
+        span=response[-1]-response[0]
+        # A saturated upper wedge has little usable shape information.
+        confidence=.98*min(1.,span/.03)
+        f=(1-confidence)*t+confidence*(response-response[0])/max(span,1e-12)
+        lo,hi=targets[j-1:j+1]
+        segment=np.exp(np.log(lo)+f*np.log(hi/lo))
+        segment[-1]=hi
+        axis=np.r_[axis,x[1:]]
+        light=np.r_[light,segment[1:]]
+        inks=np.c_[inks,layer[:,1:]]
+    axis[-1]=limit
+    inks=np.rint(inks*255/100).clip(0,255).astype(np.uint8)
+    levels,first,count=np.unique(light,return_index=True,return_counts=True)
+    centers=first+(count-1)/2
+    centers[0],centers[-1]=0,len(axis)-1
+    p.lut=np.rint(np.interp(np.linspace(p.black,p.white,65536),levels,centers)).astype(np.int32)
+    # Pool retained colours by measured light for a continuous positive proof.
+    p.work=np.concatenate([q.work[q.kept] for q in profiles])
+    p.proof_rgb=np.concatenate([q.proof_rgb[q.kept] for q in profiles])
+    return StackCurve(axis,light,inks,p)
+
+
 def mask_tables(profiles, opts, en=False):
     """Only equal-coverage stacks are measured. Estimate unequal coverage locally.
 
@@ -45,6 +120,8 @@ def mask_tables(profiles, opts, en=False):
     for fractional coverage, and enforce a nondecreasing mask.
     """
     validate(profiles,en)
+    if opts.max_density is not None:
+        raise ValueError('A combined curve must be separated before clipping base K.')
     if not 0 <= opts.knee < 100 or not 0 <= opts.strength <= 100:
         raise ValueError('Invalid mask controls')
     k=np.linspace(0,100,256)
@@ -125,7 +202,9 @@ def marks(sheet,page,layer,total):
 
 
 def stack_pdf(sources,destination,profiles,opts,report=lambda msg:None,en=False):
-    tables=mask_tables(profiles,opts,en)
+    curve=combined_curve(profiles,opts.max_density,en,opts.knee) if opts.max_density is not None else None
+    tables=None if curve else mask_tables(profiles,opts,en)
+    total=len(curve.inks) if curve else len(profiles)
     dest=Path(destination)
     if any(Path(s).resolve()==dest.resolve() for s in sources):
         raise ValueError('Choose a different output file.' if en else '请勿覆盖原稿。')
@@ -141,12 +220,13 @@ def stack_pdf(sources,destination,profiles,opts,report=lambda msg:None,en=False)
                 for im,size in pages(src,opts.dpi,intent=opts.intent):
                     count+=1
                     sheet,rect=layout(size,opts.paper)
-                    base=make_base(im,profiles[0],opts)
-                    for j,table in enumerate([None]+tables,1):
-                        report(f'{Path(src).name}    ·    P{count:03d}    ·    {j}/{len(profiles)}')
-                        film=base if table is None else base.point(table)
-                        if opts.output:job.add(film,size,count,j,len(profiles))
-                        else:writer.page(film,sheet,rect,marks(sheet,count,j,len(profiles)))
+                    base=make_base(im,curve.profile if curve else profiles[0],opts)
+                    for j in range(1,total+1):
+                        report(f'{Path(src).name}    ·    P{count:03d}    ·    {j}/{total}')
+                        if curve:film=curve.separate(base,j-1)
+                        else:film=base if j==1 else base.point(tables[j-2])
+                        if opts.output:job.add(film,size,count,j,total)
+                        else:writer.page(film,sheet,rect,marks(sheet,count,j,total))
             if opts.output:job.flush()
             writer.finish()
         os.replace(tmp.name,dest)

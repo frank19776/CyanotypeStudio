@@ -77,7 +77,7 @@ from stacking import StackOptions
 
 class App:
     def __init__(self,r,back=None):
-        self.r=r;r.title('蓝晒制版 2.1.1   /   Cyanotype Studio');r.configure(bg=PALE)
+        self.r=r;r.title('蓝晒制版 2.2.0-beta.1   /   Cyanotype Studio');r.configure(bg=PALE)
         r.iconbitmap(str(BASE/'blue.ico'))
         width,height=r.winfo_screenwidth()-42,r.winfo_screenheight()-85
         native=r.winfo_fpixels('1i')/96
@@ -730,6 +730,23 @@ def verify():
         dlg=sw.lamp_dialog()
         r.update()
         dlg.destroy()
+        assert not sw.single.get() and sw.opts().max_density is None
+        sw.single_button.invoke()
+        sw.limit.set(175)
+        sw.select(3)
+        r.update()
+        assert sw.opts().max_density==175 and sw.img.size==im.size
+        assert len(sw.plot.find_withtag('fit'))==1 and not sw.legend.winfo_ismapped()
+        sw.graph(sw.plot.winfo_width())
+        assert '175.0%' in sw.curve_label.get()
+        sw.limit.set(100)
+        sw.refresh()
+        assert sw.view==3 and sw.curve.axis[-1]==100 and sw.curve.inks[:,-1].min()==255
+        sw.limit.set(180)
+        sw.select(5)
+        assert sw.img.size==im.size and stack_pdf([source],result,ps,sw.opts())==2
+        sw.single_button.invoke()
+        assert sw.opts().max_density is None and len(sw.plot.find_withtag('fit'))==3
         assert stack_pdf([out],result,ps,StackOptions(output=sw.paper,dpi=150))==2
         png=export_proofs([source],tmp,ps,StackOptions(),lambda msg:None,True)[0]
         with Image.open(png) as check:
@@ -741,5 +758,5 @@ if __name__=='__main__':
         try:verify()
         except Exception:
             Path('verification.txt').write_text(traceback.format_exc(),encoding='utf8');sys.exit(1)
-        Path('verification.txt').write_text('PASS: stack lamp and tones, two-up PDF and full-size proof PNG, stack UI and PDF, tones, sample editing, undo, independent records and saves, lamp settings, proof, perceptual and relative intent switching, GUI, detection, calibration, mix, PDF and TIFF',encoding='utf8')
+        Path('verification.txt').write_text('PASS: single curve, density caps, stack lamp and tones, two-up PDF and full-size proof PNG, stack UI and PDF, tones, sample editing, undo, independent records and saves, lamp settings, proof, perceptual and relative intent switching, GUI, detection, calibration, mix, PDF and TIFF',encoding='utf8')
     else:start()

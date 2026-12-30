@@ -6,16 +6,16 @@ import os
 import numpy as np
 from PIL import Image,ImageCms,ImageFilter
 from core import lamp_map,pages,softproof,adjust_tones,proof_ramp,plate
-from stacking import mask_tables
+from stacking import mask_tables,combined_curve
 
 
 def stack_proof(im,profiles,opts,en=False,simulate=False):
     """Blend measured positive colour ramps according to local mask response."""
-    tables=mask_tables(profiles,opts,en)
+    curve=combined_curve(profiles,opts.max_density,en,opts.knee) if opts.max_density is not None else None
     im=adjust_tones(im,*opts.tones)
     if opts.sharpen:
         im=im.filter(ImageFilter.UnsharpMask(radius=1.,percent=35,threshold=3))
-    p=profiles[0]
+    p=curve.profile if curve else profiles[0]
     # Show the finished print. Neither film mirroring nor lamp pre-compensation
     # belongs in the uniform-light positive proof.
     import copy
@@ -27,6 +27,17 @@ def stack_proof(im,profiles,opts,en=False,simulate=False):
     k=plate(im,base,simulate and opts.mirror,opts.intent)
     if simulate and opts.mirror:
         k=k.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    if curve:
+        r=(np.sqrt(curve.light)-np.sqrt(p.black))/(np.sqrt(p.white)-np.sqrt(p.black))
+        rgb=proof_ramp(p)[np.rint(r.clip(0,1)*1023).astype(int)]
+    else:
+        rgb=local_ramp(profiles,opts,en)
+    return render_stack(k,rgb,p,opts,simulate)
+
+
+def local_ramp(profiles,opts,en):
+    tables=mask_tables(profiles,opts,en)
+    p=profiles[0]
     levels=np.linspace(0,100,256)
     ramps=[]
     for profile in profiles:
@@ -39,6 +50,10 @@ def stack_proof(im,profiles,opts,en=False,simulate=False):
     for table,measured in zip(tables,ramps[1:]):
         weight=response[table]/np.maximum(response,1e-9)
         rgb+=(measured-rgb)*weight[:,None]
+    return rgb
+
+
+def render_stack(k,rgb,p,opts,simulate):
     if not simulate:
         return Image.fromarray(np.rint(rgb).clip(0,255).astype('uint8')[np.asarray(k)])
     # Apply the lamp once, after stacking. Invert the predicted print luminance
@@ -48,18 +63,18 @@ def stack_proof(im,profiles,opts,en=False,simulate=False):
     y=np.maximum.accumulate(luminance(lut))
     axis,idx=np.unique(y,return_index=True)
     if len(axis)<2:return Image.fromarray(lut[np.asarray(k)])
-    field=lamp_map(p,min(im.width,800),min(im.height,800))
+    field=lamp_map(p,min(k.width,800),min(k.height,800))
     if opts.mirror:field=field[:,::-1]
     import cv2 as cv
-    out=Image.new('RGB',im.size)
-    xx=(np.arange(im.width,dtype=np.float32)+.5)*field.shape[1]/im.width-.5
-    for start in range(0,im.height,256):
-        end=min(start+256,im.height)
-        yy=(np.arange(start,end,dtype=np.float32)+.5)*field.shape[0]/im.height-.5
+    out=Image.new('RGB',k.size)
+    xx=(np.arange(k.width,dtype=np.float32)+.5)*field.shape[1]/k.width-.5
+    for start in range(0,k.height,256):
+        end=min(start+256,k.height)
+        yy=(np.arange(start,end,dtype=np.float32)+.5)*field.shape[0]/k.height-.5
         local=cv.remap(field,*np.meshgrid(xx,yy),cv.INTER_LINEAR,borderMode=cv.BORDER_REPLICATE)
-        raw=y[np.asarray(k.crop((0,start,im.width,end)))]
+        raw=y[np.asarray(k.crop((0,start,k.width,end)))]
         adjusted=y[-1]*(raw/y[-1])**local
-        out.paste(Image.fromarray(lut[np.rint(np.interp(adjusted,axis,idx)).astype('uint8')]),(0,start))
+        out.paste(Image.fromarray(lut[np.rint(np.interp(adjusted,axis,idx)).astype(np.intp)]),(0,start))
     return out
 
 
@@ -79,6 +94,7 @@ def export_proofs(paths,folder,profiles,opts,report,stack=False,en=False,simulat
                     strip=im.crop((0,y,im.width,min(im.height,y+step)))
                     out.paste(softproof(strip,profiles[0],False,opts.intent),(0,y))
             tag=('Stack-Lamp' if simulate else 'Stack') if stack else 'Print'
+            if stack and opts.max_density is not None:tag+=f'-EQ{opts.max_density}'
             base=Path(folder)/(Path(src).stem+f'-Cyanotype-{tag}-{i:03}')
             dest=Path(str(base)+'.png')
             j=1

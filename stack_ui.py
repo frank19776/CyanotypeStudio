@@ -15,7 +15,7 @@ from core import adjust_tones
 from paper import Paper
 from paper_ui import edit_layout,sizes_text
 from proofs import export_proofs,stack_proof
-from stacking import StackOptions, validate, make_base, mask_tables, stack_pdf, layout, MM
+from stacking import StackOptions, validate, make_base, mask_tables, stack_pdf, combined_curve
 
 NAVY='#102f4c'
 BLUE='#1467af'
@@ -34,7 +34,7 @@ class Style:
                              (r.winfo_screenwidth()-36)/1040))
         r.configure(bg=PALE)
         r.iconbitmap(str(BASE/'blue.ico'))
-        r.title('Cyanotype Studio 2.1.1 · English (AI-translated)' if en else '蓝晒制版 2.1.1  /  Cyanotype Studio')
+        r.title('Cyanotype Studio 2.2.0-beta.1 · English (AI-translated)' if en else '蓝晒制版 2.2.0-beta.1  /  Cyanotype Studio')
 
     def px(self,n):
         return round(self.scale*n)
@@ -62,7 +62,7 @@ class Launcher(Style):
         t=self.tr
         top=tk.Frame(r,bg=NAVY)
         top.pack(fill='x')
-        self.label(top,'CYANOTYPE STUDIO    /    2.1.1',10,'#9cd9ed',True).pack(anchor='w',padx=28,pady=(22,0))
+        self.label(top,'CYANOTYPE STUDIO    /    2.2.0-beta.1',10,'#9cd9ed',True).pack(anchor='w',padx=28,pady=(22,0))
         self.label(top,t('选择制版模式','Choose a workspace'),21,WHITE,True).pack(anchor='w',padx=28,pady=(4,20))
         cards=tk.Frame(r,bg=PALE)
         cards.pack(padx=18,pady=(18,10))
@@ -132,6 +132,9 @@ class StackWindow(Style):
         self.status=tk.StringVar(value=t('先载入同一套 K 靶的两次实晒结果。第三次可选。','Load matching one- and two-film prints. A third is optional.'))
         self.knee=tk.IntVar(value=70)
         self.strength=tk.IntVar(value=100)
+        self.single=tk.BooleanVar(value=False)
+        self.limit=tk.IntVar(value=200)
+        self.curve=None
         self.mirror=tk.BooleanVar()
         self.sharp=tk.BooleanVar()
         self.perceptual=tk.BooleanVar()
@@ -142,7 +145,7 @@ class StackWindow(Style):
         head.pack(fill='x')
         self.button(head,t('‹  切换模式','‹  Modes'),back,'#294e6b').pack(side='left',padx=14,pady=12)
         self.label(head,t('叠片模式','Film stacking'),15,WHITE,True).pack(side='left')
-        self.label(head,'  /  2.1.1   K',10,'#aed8e6').pack(side='left')
+        self.label(head,'  /  2.2.0-beta.1   K  ·  '+t('实验性功能','Experimental'),10,'#aed8e6').pack(side='left')
         self.button(head,t('校准与套准说明','Calibration & alignment'),self.help,'#294e6b').pack(side='right',padx=14)
         self.lamp_button=self.button(head,t('晒相灯补正','Lamp correction'),self.lamp_dialog,'#294e6b')
         self.lamp_button.pack(side='right')
@@ -169,11 +172,24 @@ class StackWindow(Style):
             link.pack(side='left',fill='x',expand=True,padx=6)
             link.bind('<Button-1>',lambda event,j=i:self.see_chart(j))
         self.label(side,t('点击文件名复核采样点 · Y100 越高，纸白越亮','Click a name to inspect · Y100 is paper brightness'),9,TEXT).pack(fill='x')
-        self.label(side,t('02   原稿与局部补偿','02   Originals and masks'),11,NAVY,True).pack(fill='x',pady=(10,4))
+        mode=tk.Frame(side,bg=WHITE)
+        mode.pack(fill='x',pady=(6,3))
+        self.label(mode,t('02   原稿与补偿','02   Originals'),11,NAVY,True).pack(side='left')
+        self.single_button=tk.Checkbutton(mode,text=t('单曲线 · 实验性','Single curve (experimental)'),variable=self.single,
+                                         bg=WHITE,activebackground=WHITE,fg=TEAL,font=(self.font,-s(13),'bold'),
+                                         command=self.change_options)
+        self.single_button.pack(side='right')
         self.file_button=self.button(side,t('选择正像原稿…','Choose positive originals…'),self.add,BLUE)
         self.file_button.pack(fill='x')
-        for label,var,lo,hi in [(t('起始 K','Start K'),self.knee,0,95),(t('补偿强度','Strength'),self.strength,0,100)]:
-            row=tk.Frame(side,bg=WHITE)
+        controls=tk.Frame(side,bg=WHITE)
+        controls.pack(fill='x')
+        knee_box=tk.Frame(controls,bg=WHITE)
+        knee_box.pack(fill='x')
+        self.local_box=tk.Frame(controls,bg=WHITE)
+        self.ext_box=tk.Frame(controls,bg=WHITE)
+        for label,var,lo,hi in [(t('起始 K','Start K'),self.knee,0,95),(t('补偿强度','Strength'),self.strength,0,100),
+                                (t('叠满等效 K','Full stack K'),self.limit,100,200)]:
+            row=tk.Frame(knee_box if var is self.knee else self.ext_box if var is self.limit else self.local_box,bg=WHITE)
             row.pack(fill='x',pady=3)
             self.label(row,label,10,width=10).pack(side='left')
             self.label(row,'%',9,TEXT).pack(side='right')
@@ -258,8 +274,9 @@ class StackWindow(Style):
         self.curve_label=tk.StringVar()
         self.label(head,self.curve_label,9,NAVY,True).pack(side='left')
         self.colors=['#1765ae','#007868','#b94c23']
+        self.legend=tk.Frame(head,bg=WHITE)
         for i in reversed(range(3)):
-            self.label(head,self.tr(f'● {i+1} 张',f'● {i+1}'),9,self.colors[i],True).pack(side='right',padx=5)
+            self.label(self.legend,self.tr(f'● {i+1} 张',f'● {i+1}'),9,self.colors[i],True).pack(side='right',padx=5)
         self.plot=tk.Canvas(graph,bg='#f1f6fa',height=self.px(98),highlightthickness=0,cursor='crosshair')
         self.plot.pack(fill='x',pady=3)
         self.plot.bind('<Configure>',lambda e:self.graph())
@@ -291,20 +308,47 @@ class StackWindow(Style):
         self.curve_label.set(self.tr('相对密度 D / 透明片 K · 共用最亮白点','Density D / Film K · shared white'))
         data=[(j,p) for j,p in enumerate(self.profiles()) if p is not None]
         font=(self.font,-s(11))
+        curve=self.curve
+        if self.single.get():
+            if curve is None:
+                self.curve_label.set(self.tr('单曲线','Single curve'))
+                c.create_text(w/2,h/2,text=self.tr('请先核对单片、双片校准','Check one- and two-film profiles'),font=font,fill=TEXT)
+                return
+            title=self.tr('单曲线 · 相对密度 D / 等效 K','Single curve · Density D / equivalent K')
+            self.curve_label.set(f'{title}   0–{int(curve.axis[-1])}%')
         if not data:
             c.create_text(w/2,h/2,text=self.tr('导入校准后显示各层实测点和拟合曲线','Load profiles to compare samples and fitted curves'),font=font,fill=TEXT)
             return
-        white=max(p.white for j,p in data)
+        white=curve.profile.white if curve else max(p.white for j,p in data)
         def density(y):
-            return -np.log10(np.maximum(y,1e-6)/white)
-        mx=max(.1,max(float(density(p.black)) for j,p in data))
-        def x(k):return left+(right-left)*k/100
+            return np.log10(white/np.maximum(y,1e-6))
+        mx=max(.1,float(density(curve.profile.black)) if curve else max(float(density(p.black)) for j,p in data))
+        xmax=curve.axis[-1] if curve else 100
+        def x(k):return left+(right-left)*k/xmax
         def y(d):return bot-(bot-top)*max(0,min(mx,d))/mx
         for v in (0,mx/2,mx):
             c.create_line(left,y(v),right,y(v),fill='#cddde9')
             c.create_text(left-4,y(v),text=f'{v:.2f}',anchor='e',fill=TEXT,font=font)
-        for k in [0,25,50,75,100]:
+        ticks=[k for k in range(0,200,25) if k<=xmax-15]+[int(xmax)]
+        for k in ticks:
             c.create_text(x(k),bot+s(10),text=f'{k}%',fill=TEXT,font=font)
+        if curve:
+            if xmax>100:
+                c.create_rectangle(x(100),top,right,bot,fill='#dcefe9',outline='',tags='extension')
+                c.tag_lower('extension')
+                c.create_line(x(100),top,x(100),bot,fill='#88a9be',dash=(3,3))
+            ds=density(curve.light)
+            c.create_line(*[(x(k),y(d)) for k,d in zip(curve.axis,ds)],fill=TEAL,width=2,tags='fit')
+            for i in (0,len(ds)-1):
+                xx,yy=x(curve.axis[i]),y(ds[i])
+                c.create_oval(xx-3,yy-3,xx+3,yy+3,fill=TEAL,outline=WHITE)
+            if mouse is not None:
+                i=np.argmin(abs(curve.axis-xmax*(mouse-left)/(right-left)))
+                xx=x(curve.axis[i])
+                c.create_line(xx,top,xx,bot,fill=NAVY,dash=(2,2))
+                inks=' + '.join(f'{v*100/255:.0f}%' for v in curve.inks[:,i].astype(float))
+                self.curve_label.set(self.tr('等效 K','Eq. K')+f' {curve.axis[i]:.1f}%    /    D {ds[i]:.3f}    /    {inks}')
+            return
         for j,p in data:
             col=self.colors[j]
             for k,d in enumerate(density(p.norm)):
@@ -319,14 +363,16 @@ class StackWindow(Style):
     def help(self):
         mb.showinfo(self.tr('叠片模式','Film stacking'),self.tr(
             '使用 targets/Stack-K101-A4.pdf 的前两页或全部三页。\n\n'
-            '曲线用各层最亮的 K100 作共同白点。移动鼠标查看各层密度。亮度和对比度作用于本批原稿。晒相灯补正只按单片灯场计算一次。选择「灯下估样」后导出 PNG 可保留灯光残差估算。\n\n'
+            '实验性功能「单曲线」默认关闭。启用后按起始 K 开始叠加，按叠满等效 K 拟合一条曲线。设为 150% 时，所有片均为 K100 的实测白点位于 150%。此值不限制各片墨量。中间值为估算，建议先试晒。\n\n'
+            '常规叠片曲线用各层最亮的 K100 作共同白点。移动鼠标查看各层密度。亮度和对比度作用于本批原稿。晒相灯补正只按单片灯场计算一次。选择「灯下估样」后导出 PNG 可保留灯光残差估算。\n\n'
             '1. 用同一设置打印两张或三张完全相同的 101 档 K 靶。分别用单片、双片、三片对齐实晒。每次保持灯距、曝光、纸张和冲洗一致。\n\n'
             '2. 锁定扫描亮度或手机曝光与白平衡。依次导入实晒图片或常规模式保存的纯 K 校准。核对 K100、K0 和纸白读数。\n\n'
-            '3. 主片为正常负片。补偿片仅在主片 K 超过起点时加墨，白色区域不喷墨。补偿量由实测关系插值估算，先做小样。\n\n'
+            '3. 默认模式下，主片为正常负片。补偿片仅在主片 K 超过起点时加墨，白色区域不喷墨。补偿量由实测关系插值估算，先做小样。\n\n'
             '4. 「尺寸与打印机」可读取纸张和边距。A4 双联先印主片和补偿片 1，再沿虚线裁切。随图像尺寸选项保留至少 15 mm 套准区。单面按 100% 打印，关闭驱动反相、缩放和自动增强。\n\n'
             '5. 让主片靠近纸面，所有三角同向。透光对准左上和右下十字，再核对另两角圆环同心。固定一边，遮住图外标记再曝光。',
             'Use the first two pages or all three pages of targets/Stack-K101-A4.pdf.\n\n'
-            'Curves share the brightest measured K100. Hover to compare densities. Tone controls apply to the batch. Lamp correction uses the single-film field once. Select Lamp proof before exporting PNG to include estimated residuals.\n\n'
+            'Single curve is experimental and off by default. It adds masks from Start K. Full stack K sets the equivalent endpoint. At 150%, all films at K100 still reach the full measured white. Test intermediate tones on paper.\n\n'
+            'Default curves share the brightest measured K100. Hover to compare densities. Tone controls apply to the batch. Lamp correction uses the single-film field once. Select Lamp proof before exporting PNG to include estimated residuals.\n\n'
             'Print identical 101-step K charts. Expose one, two and optionally three registered copies separately. Use the same exposure, paper, processing and locked camera or scanner settings.\n\n'
             'Load the print images or saved K profiles. Check K100, K0 and the white readings. Only the base receives the full negative. Masks add ink above Start K. White stays ink-free. Estimated unequal ink levels need a test print.\n\n'
             'Size & printer reads paper and margins. A4 two-up pairs the base and first mask. Cut along the dashed line. Match image adds at least 15 mm per edge. Print single-sided at 100% with no inversion or enhancement.\n\n'
@@ -413,7 +459,8 @@ class StackWindow(Style):
     def opts(self):
         return StackOptions(self.knee.get(),self.strength.get(),self.sharp.get(),self.mirror.get(),
                             PERCEPTUAL if self.perceptual.get() else RELATIVE,int(self.dpi.get()),
-                            tones=tuple(v.get() for v in self.tones),output=self.paper)
+                            tones=tuple(v.get() for v in self.tones),output=self.paper,
+                            max_density=self.limit.get() if self.single.get() else None)
 
     def add(self):
         if self.busy:return
@@ -458,13 +505,28 @@ class StackWindow(Style):
             self.r.after_cancel(self.preview_job)
             self.preview_job=None
         profiles=self.profiles()
+        opts=self.opts()
+        self.curve=None
+        total=len(profiles)
+        if self.single.get():
+            self.local_box.pack_forget()
+            self.ext_box.pack(fill='x')
+            self.legend.pack_forget()
+        else:
+            self.ext_box.pack_forget()
+            self.local_box.pack(fill='x')
+            self.legend.pack(side='right')
         for i,rec in enumerate(self.records):
             self.labels[i].set((rec.name[:17]+f'   ·   {rec.profile.white:.3f}') if rec else
                                (t('必填','Required') if i<2 else t('可选','Optional')))
         try:
-            validate(profiles,self.en)
+            if self.single.get():
+                self.curve=combined_curve(profiles,opts.max_density,self.en,opts.knee)
+            else:validate(profiles,self.en)
             valid=True
-            self.info.set(t('实测 K100 亮度   ','Measured K100 Y   ')+' → '.join(f'{p.white:.3f}' for p in profiles))
+            if self.curve:
+                self.info.set(t(f'{total} 张均为 K100 → 等效 {opts.max_density}%',f'{total} × K100 → {opts.max_density}% equivalent')+f'   ·   Y {profiles[-1].white:.3f}')
+            else:self.info.set(t('实测 K100 亮度   ','Measured K100 Y   ')+' → '.join(f'{p.white:.3f}' for p in profiles))
         except ValueError as e:
             valid=False
             self.info.set(str(e))
@@ -473,8 +535,7 @@ class StackWindow(Style):
         self.graph()
         for j,b in enumerate(self.tabs):
             b.config(bg=BLUE if j==self.view else '#e6f0fa',fg=WHITE if j==self.view else NAVY,
-                     state='normal' if j==0 or (j==1 and profiles[0]) or (valid and (j>=4 or j<=len(profiles))) else 'disabled')
-        opts=self.opts()
+                     state='normal' if j==0 or (j==1 and profiles[0] and not self.single.get()) or (valid and (j>=4 or j<=total)) else 'disabled')
         if self.size:
             try:self.dim.set(sizes_text(self.paper.plan(self.size,True),self.en))
             except ValueError as exc:self.dim.set(str(exc))
@@ -502,9 +563,13 @@ class StackWindow(Style):
             if self.view==5:
                 p=profiles[0]
                 self.caption.set(t('实测灯场与补正后残差','Lamp field and residual exposure')+f'  ·  {level}%' if p.radial or (p.valid and p.correct) else t('缺少灯场数据，显示均匀光估样','No lamp data. Showing uniform light.'))
-        elif profiles[0] and (self.view==1 or (valid and self.view<=len(profiles))):
-            film=make_base(self.current,profiles[0],opts)
-            if self.view>1:film=film.point(mask_tables(profiles,opts,self.en)[self.view-2])
+        elif profiles[0] and ((self.view==1 and not self.single.get()) or (valid and self.view<=total)):
+            if self.curve:
+                index=make_base(self.current,self.curve.profile,opts)
+                film=self.curve.separate(index,self.view-1)
+            else:
+                film=make_base(self.current,profiles[0],opts)
+                if self.view>1:film=film.point(mask_tables(profiles,opts,self.en)[self.view-2])
             area=100*(1-film.histogram()[0]/(film.width*film.height))
             self.img=ImageOps.invert(film)
             self.caption.set(t('预览喷墨面积','Inked area')+f' {area:.1f}%   ·   '+t('白色不喷墨。套准标记仅在 PDF 显示。','White stays clear. Marks appear in the PDF.'))
@@ -562,10 +627,11 @@ class StackWindow(Style):
             mb.showwarning(self.tr('核对校准','Check profiles'),str(e),parent=self.r)
             return
         if not self.sources:return self.add()
-        dest=fd.asksaveasfilename(parent=self.r,defaultextension='.pdf',filetypes=[('PDF','*.pdf')],
-                                  initialfile=Path(self.sources[0]).stem+f'-Stack-{len(ps)}.pdf')
-        if not dest:return
         opts=self.opts()
+        suffix=f'-EQ{opts.max_density}' if opts.max_density is not None else ''
+        dest=fd.asksaveasfilename(parent=self.r,defaultextension='.pdf',filetypes=[('PDF','*.pdf')],
+                                  initialfile=Path(self.sources[0]).stem+f'-Stack-{len(ps)}{suffix}.pdf')
+        if not dest:return
         def done(n):
             self.status.set(f'{n} '+self.tr('页 · ','pages · ')+dest)
             mb.showinfo(self.tr('叠片 PDF 已生成','Stack PDF saved'),self.status.get()+'\n\n'+self.tr(

@@ -1,8 +1,16 @@
-# Cyanotype Studio 2.1.1 · English (AI-translated)
+# Cyanotype Studio 2.2.0-beta.1 · English (AI-translated)
 
 [中文](README.md) · Windows x64 · [CC BY-SA 3.0](LICENSE)
 
 Create digital negatives using a cyanotype you exposed yourself. Unzip the English Windows package and run CyanotypeStudio-EN.exe. This portable build is unsigned. Processing stays local. The original Chinese chart labels and geometry are retained for recognition.
+
+## Experimental · Single curve for film stacks
+
+Load one- and two-film prints, and optionally a three-film print. Select **Single curve (experimental)**. This option is off by default. The graph plots relative print density D against equivalent K. Green shading marks the range above 100%. Hover to read the individual film coverages. Increased UV blocking makes the print lighter, so D falls toward the right.
+
+**Full stack K** assigns 100–200% to the measured all-K100 endpoint, initially 200%. At 150% both films in a pair still reach K100. All three films in a triple stack also reach K100. Even 100% retains every layer and the full measured white. **Start K** controls where masks begin, initially 70%. The second film catches up with the base before the third starts. Clear the checkbox to restore the original controls.
+
+The setting changes the intermediate fit and separations. Available contrast depends on the measured prints. Unequal coverages are estimated from equal-ink charts. Test a small wedge first. The graph, films, PDF and positive PNG use one shared response.
 
 ## 2.1.1 Fix · Film stacking controls (AI-translated)
 

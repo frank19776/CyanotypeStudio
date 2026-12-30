@@ -452,7 +452,8 @@ def load_profile(path):
     if Path(path).stat().st_size>200000:raise ValueError('Profile too large.')
     return Profile(**json.loads(Path(path).read_text(encoding='utf8')))
 def plate(im,pr,mirror,intent=RELATIVE):
-    out=Image.new('L',im.size)
+    # A combined stack indexes more than 256 states before separation.
+    out=Image.new('I' if pr.lut.dtype==np.int32 else 'L',im.size)
     lamp=None
     if pr.strength:
         lamp=lamp_map(pr,min(im.width,650),min(im.height,650),orientation=(pr.turn if pr.turn!=-1 else 90 if im.height>im.width else 0))
